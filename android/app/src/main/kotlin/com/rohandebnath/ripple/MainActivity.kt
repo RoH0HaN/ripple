@@ -5,12 +5,12 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
-import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
+import com.ryanheise.audioservice.AudioServiceActivity
 
-class MainActivity : FlutterActivity() {
+class MainActivity : AudioServiceActivity() {
     // Reading thousands of songs is slow, so do it off the main thread.
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -55,9 +55,20 @@ class MainActivity : FlutterActivity() {
         )
         // Only music, and skip anything shorter than minDurationMs
         // (voice notes, ringtones). This is the "Hide short audio" setting.
-        val selection =
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ?"
-        val args = arrayOf(minDurationMs.toString())
+                // Folders where phones save call and voice recordings.
+        val excludedFolders = listOf(
+            "%/Recordings/%", "%/Call Recordings/%", "%/CallRecordings/%",
+            "%/call_rec/%", "%/Call/%",
+        )
+        @Suppress("DEPRECATION")
+        val selection = buildString {
+            append("${MediaStore.Audio.Media.IS_MUSIC} != 0")
+            append(" AND ${MediaStore.Audio.Media.DURATION} >= ?")
+            excludedFolders.forEach { append(" AND ${MediaStore.Audio.Media.DATA} NOT LIKE ?") }
+            // Android 12+ marks recordings itself.
+            if (Build.VERSION.SDK_INT >= 31) append(" AND ${MediaStore.Audio.Media.IS_RECORDING} = 0")
+        }
+        val args = arrayOf(minDurationMs.toString()) + excludedFolders
         val sort = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
 
         contentResolver.query(collection, projection, selection, args, sort)?.use { c ->

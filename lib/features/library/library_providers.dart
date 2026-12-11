@@ -17,6 +17,8 @@ class MediaAccessNotifier extends AsyncNotifier<MediaAccess> {
 
   Future<void> request() async {
     final status = await MediaPermission.request();
+    // Android 13+: allow the playback notification (optional, but needed for controls).
+    if (status.isGranted) await Permission.notification.request();
     state = AsyncData(
       status.isGranted
           ? MediaAccess.granted
