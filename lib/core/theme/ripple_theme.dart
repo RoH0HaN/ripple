@@ -1,13 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../features/settings/app_settings.dart';
 import 'ripple_colors.dart';
 
 class RippleTheme {
   RippleTheme._();
 
-  static ThemeData dark() => _build(Brightness.dark, RippleColors.dark);
-  static ThemeData light() => _build(Brightness.light, RippleColors.light);
+  static ThemeData dark(AccentChoice accent) =>
+      _build(Brightness.dark, RippleColors.dark.copyWith(accent: accent.dark));
+  static ThemeData light(AccentChoice accent) => _build(
+    Brightness.light,
+    RippleColors.light.copyWith(accent: accent.light),
+  );
 
   static ThemeData _build(Brightness brightness, RippleColors c) {
     final base = ThemeData(brightness: brightness, useMaterial3: true);

@@ -5,6 +5,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
+import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/ripple_logo.dart';
 import '../library/library_providers.dart';
 
@@ -73,8 +74,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                           color: c.divider,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Icon(
-                          Icons.music_note_rounded,
+                        child: RippleIcon(
+                          RippleIcons.library,
                           color: c.textPrimary,
                           size: 20,
                         ),

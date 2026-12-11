@@ -46,7 +46,7 @@ List<Album> groupAlbums(List<Song> songs) {
 }
 
 /// "Jal, Mithoon & Atif Aslam" counts for all three artists.
-final _artistSplit = RegExp(
+final artistSplit = RegExp(
   r'\s*(?:,|&|/|\bfeat\.?|\bft\.)\s*',
   caseSensitive: false,
 );
@@ -54,7 +54,7 @@ final _artistSplit = RegExp(
 List<Artist> groupArtists(List<Song> songs) {
   final byName = <String, List<Song>>{};
   for (final s in songs) {
-    for (final name in s.artist.split(_artistSplit)) {
+    for (final name in s.artist.split(artistSplit)) {
       final n = name.trim();
       if (n.isNotEmpty) (byName[n] ??= []).add(s);
     }

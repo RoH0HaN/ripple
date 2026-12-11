@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/theme/ripple_theme.dart';
-import 'core/theme/theme_mode_provider.dart';
+import 'features/home/home_shell.dart';
 import 'features/library/library_providers.dart';
-import 'features/library/library_screen.dart';
+import 'features/settings/settings_provider.dart';
 import 'features/welcome/welcome_screen.dart';
 
 class RippleApp extends ConsumerWidget {
@@ -12,18 +12,19 @@ class RippleApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
     return MaterialApp(
       title: 'Ripple',
       debugShowCheckedModeBanner: false,
-      theme: RippleTheme.light(),
-      darkTheme: RippleTheme.dark(),
-      themeMode: ref.watch(themeModeProvider),
+      theme: RippleTheme.light(settings.accent),
+      darkTheme: RippleTheme.dark(settings.accent),
+      themeMode: settings.themeMode,
       home: const _StartGate(),
     );
   }
 }
 
-/// Shows Welcome until music access is granted, then the Library.
+/// Shows Welcome until music access is granted, then the app.
 class _StartGate extends ConsumerWidget {
   const _StartGate();
 
@@ -33,9 +34,8 @@ class _StartGate extends ConsumerWidget {
     return access.when(
       loading: () => const Scaffold(body: SizedBox.shrink()),
       error: (_, _) => const WelcomeScreen(),
-      data: (a) => a == MediaAccess.granted
-          ? const LibraryScreen()
-          : const WelcomeScreen(),
+      data: (a) =>
+          a == MediaAccess.granted ? const HomeShell() : const WelcomeScreen(),
     );
   }
 }

@@ -7,11 +7,14 @@ import 'core/database/app_database.dart';
 import 'core/database/database_provider.dart';
 import 'features/player/audio_handler.dart';
 import 'features/player/player_providers.dart';
+import 'features/settings/app_settings.dart';
+import 'features/settings/settings_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final db = AppDatabase();
+  final settings = await AppSettings.load(db);
 
   final handler = await AudioService.init(
     builder: () => RippleAudioHandler(db),
@@ -27,6 +30,7 @@ Future<void> main() async {
       overrides: [
         databaseProvider.overrideWithValue(db),
         audioHandlerProvider.overrideWithValue(handler),
+        initialSettingsProvider.overrideWithValue(settings),
       ],
       child: const RippleApp(),
     ),

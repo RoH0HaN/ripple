@@ -1,16 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/database/app_database.dart';
+import '../../core/widgets/ripple_icons.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/default_cover.dart';
 import '../../core/widgets/glass.dart';
-import '../../core/widgets/glow_background.dart';
-import '../player/mini_player.dart';
 import '../player/player_providers.dart';
 import 'collection_screen.dart';
 import 'data/song.dart';
 import 'library_providers.dart';
+import 'playlist_screen.dart';
+import 'song_options_sheet.dart';
 
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
@@ -20,38 +22,32 @@ class LibraryScreen extends ConsumerWidget {
     final songs = ref.watch(songsProvider);
     ref.watch(sessionRestoreProvider); // put last session back once songs load
 
-    return Scaffold(
-      body: GlowBackground(
-        child: WithMiniPlayer(
-          child: SafeArea(
-            bottom: false,
-            child: songs.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    'Could not read your music:\n$e',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-              data: (_) => RefreshIndicator(
-                onRefresh: () => ref.refresh(songsProvider.future),
-                child: const CustomScrollView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(20, 16, 20, 16),
-                      sliver: SliverToBoxAdapter(child: _Header()),
-                    ),
-                    _TabContent(),
-                    SliverToBoxAdapter(child: SizedBox(height: 120)),
-                  ],
-                ),
-              ),
+    return SafeArea(
+      bottom: false,
+      child: songs.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'Could not read your music:\n$e',
+              textAlign: TextAlign.center,
             ),
+          ),
+        ),
+        data: (_) => RefreshIndicator(
+          onRefresh: () => ref.refresh(songsProvider.future),
+          child: const CustomScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(20, 16, 20, 16),
+                sliver: SliverToBoxAdapter(child: _Header()),
+              ),
+              _TabContent(),
+              // Room for the mini-player + tab bar
+              SliverToBoxAdapter(child: SizedBox(height: 200)),
+            ],
           ),
         ),
       ),
@@ -75,6 +71,7 @@ class _Header extends ConsumerWidget {
       LibraryTab.artists => ref.watch(filteredArtistsProvider).length,
       LibraryTab.folders => ref.watch(filteredFoldersProvider).length,
       LibraryTab.favourites => ref.watch(favouriteSongsProvider).length,
+      LibraryTab.playlists => ref.watch(playlistsProvider).value?.length ?? 0,
     };
 
     return Column(
@@ -159,7 +156,7 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
         child: Row(
           children: [
             const SizedBox(width: 14),
-            Icon(Icons.search_rounded, size: 20, color: c.textSecondary),
+            RippleIcon(RippleIcons.search, size: 20, color: c.textSecondary),
             const SizedBox(width: 8),
             Expanded(
               child: TextField(
@@ -178,8 +175,8 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
             ),
             if (_controller.text.isNotEmpty)
               IconButton(
-                icon: Icon(
-                  Icons.close_rounded,
+                icon: RippleIcon(
+                  RippleIcons.close,
                   size: 18,
                   color: c.textSecondary,
                 ),
@@ -273,7 +270,7 @@ class _ContinueCard extends ConsumerWidget {
                 child: SizedBox(
                   width: 44,
                   height: 44,
-                  child: Icon(Icons.play_arrow_rounded, color: c.textPrimary),
+                  child: RippleIcon(RippleIcons.play, color: c.textPrimary),
                 ),
               ),
             ],
@@ -312,6 +309,7 @@ class _TabContent extends ConsumerWidget {
                 itemBuilder: (_, i) => SongTile(
                   song: songs[i],
                   onTap: () => handler.playSongs(songs, i),
+                  onLongPress: () => showSongOptions(context, ref, songs[i]),
                 ),
               );
 
@@ -324,8 +322,46 @@ class _TabContent extends ConsumerWidget {
                 itemBuilder: (_, i) => SongTile(
                   song: favs[i],
                   onTap: () => handler.playSongs(favs, i),
+                  onLongPress: () => showSongOptions(context, ref, favs[i]),
                 ),
               );
+
+      case LibraryTab.playlists:
+        final playlists =
+            ref.watch(playlistsProvider).value ?? const <Playlist>[];
+        final counts =
+            ref.watch(playlistCountsProvider).value ?? const <int, int>{};
+        sliver = SliverList.builder(
+          itemCount: playlists.length + 1,
+          itemBuilder: (context, i) {
+            final c = context.colors;
+            if (i == 0) {
+              return _RowTile(
+                leading: Glass(
+                  radius: 14,
+                  child: SizedBox(
+                    width: 52,
+                    height: 52,
+                    child: Center(
+                      child: RippleIcon(RippleIcons.add, color: c.accent),
+                    ),
+                  ),
+                ),
+                title: 'New playlist',
+                subtitle: 'Collect songs you love together',
+                onTap: () => createPlaylistFlow(context, ref),
+              );
+            }
+            final p = playlists[i - 1];
+            return _RowTile(
+              leading: DefaultCover(seed: p.name, size: 52, radius: 14),
+              title: p.name,
+              subtitle: '${counts[p.id] ?? 0} songs',
+              onTap: () =>
+                  Navigator.of(context).push(PlaylistScreen.route(p.id)),
+            );
+          },
+        );
 
       case LibraryTab.albums:
         final albums = ref.watch(filteredAlbumsProvider);
@@ -394,7 +430,7 @@ class _TabContent extends ConsumerWidget {
                       child: SizedBox(
                         width: 52,
                         height: 52,
-                        child: Icon(Icons.folder_rounded, color: c.accent),
+                        child: RippleIcon(RippleIcons.folder, color: c.accent),
                       ),
                     ),
                     title: f.name,
@@ -505,7 +541,7 @@ class _RowTile extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+            RippleIcon(RippleIcons.chevronRight, color: c.textSecondary),
           ],
         ),
       ),
@@ -516,9 +552,10 @@ class _RowTile extends StatelessWidget {
 // ---------------- One song row (unchanged) ----------------
 
 class SongTile extends StatelessWidget {
-  const SongTile({super.key, required this.song, this.onTap});
+  const SongTile({super.key, required this.song, this.onTap, this.onLongPress});
   final Song song;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -526,6 +563,7 @@ class SongTile extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(14),
       child: SizedBox(
         height: 62,

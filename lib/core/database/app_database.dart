@@ -32,22 +32,40 @@ class Favourites extends Table {
   Set<Column> get primaryKey => {songId};
 }
 
-@DriftDatabase(tables: [ResumePositions, KeyValues, Favourites])
+class Playlists extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
+/// One song in one playlist. `position` keeps the order.
+class PlaylistEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get playlistId => integer()();
+  IntColumn get songId => integer()();
+  IntColumn get position => integer()();
+}
+
+@DriftDatabase(
+  tables: [ResumePositions, KeyValues, Favourites, Playlists, PlaylistEntries],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
     : super(executor ?? driftDatabase(name: 'ripple'));
 
   /// Bump this when tables change, and add a migration (we'll do one in 2.3).
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    // Fresh install: create every table.
     onCreate: (m) => m.createAll(),
-    // Existing install: add only what's new since its version.
     onUpgrade: (m, from, to) async {
       if (from < 2) await m.createTable(favourites);
+      if (from < 3) {
+        await m.createTable(playlists);
+        await m.createTable(playlistEntries);
+      }
     },
   );
 
@@ -116,4 +134,72 @@ class AppDatabase extends _$AppDatabase {
       );
     }
   });
+
+  // ---------- Playlists ----------
+
+  Stream<List<Playlist>> watchPlaylists() => (select(
+    playlists,
+  )..orderBy([(p) => OrderingTerm.desc(p.createdAt)])).watch();
+
+  /// playlistId → number of songs. A raw SQL query: drift lets you write SQL
+  /// when it's simpler, and still keeps it live via `readsFrom`.
+  Stream<Map<int, int>> watchPlaylistCounts() =>
+      customSelect(
+        'SELECT playlist_id, COUNT(*) AS n FROM playlist_entries GROUP BY playlist_id',
+        readsFrom: {playlistEntries},
+      ).watch().map(
+        (rows) => {
+          for (final r in rows) r.read<int>('playlist_id'): r.read<int>('n'),
+        },
+      );
+
+  Stream<List<PlaylistEntry>> watchPlaylistEntries(int playlistId) =>
+      (select(playlistEntries)
+            ..where((e) => e.playlistId.equals(playlistId))
+            ..orderBy([(e) => OrderingTerm.asc(e.position)]))
+          .watch();
+
+  Future<int> createPlaylist(String name) => into(playlists)
+      .insert(PlaylistsCompanion.insert(name: name, createdAt: DateTime.now()));
+
+  Future<void> renamePlaylist(int id, String name) =>
+      (update(playlists)..where((p) => p.id.equals(id))).write(
+        PlaylistsCompanion(name: Value(name)),
+      );
+
+  Future<void> deletePlaylist(int id) => transaction(() async {
+    await (delete(playlistEntries)..where((e) => e.playlistId.equals(id))).go();
+    await (delete(playlists)..where((p) => p.id.equals(id))).go();
+  });
+
+  /// Adds a song at the end. Returns false if it was already there.
+  Future<bool> addToPlaylist(int playlistId, int songId) =>
+      transaction(() async {
+        final exists =
+            await (select(playlistEntries)..where(
+                  (e) =>
+                      e.playlistId.equals(playlistId) & e.songId.equals(songId),
+                ))
+                .getSingleOrNull();
+        if (exists != null) return false;
+
+        final next = await customSelect(
+          'SELECT COALESCE(MAX(position), -1) + 1 AS next '
+          'FROM playlist_entries WHERE playlist_id = ?',
+          variables: [Variable.withInt(playlistId)],
+          readsFrom: {playlistEntries},
+        ).getSingle();
+
+        await into(playlistEntries).insert(
+          PlaylistEntriesCompanion.insert(
+            playlistId: playlistId,
+            songId: songId,
+            position: next.read<int>('next'),
+          ),
+        );
+        return true;
+      });
+
+  Future<void> removePlaylistEntry(int entryId) =>
+      (delete(playlistEntries)..where((e) => e.id.equals(entryId))).go();
 }

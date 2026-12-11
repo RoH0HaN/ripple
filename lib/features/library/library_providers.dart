@@ -4,6 +4,8 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../core/database/database_provider.dart';
 import '../../core/permissions/media_permission.dart';
 import '../player/player_providers.dart';
+import '../settings/settings_provider.dart';
+import '../../core/database/app_database.dart';
 import 'data/media_store_source.dart';
 import 'data/collections.dart';
 import 'data/song.dart';
@@ -37,16 +39,20 @@ final mediaAccessProvider =
       MediaAccessNotifier.new,
     );
 
-/// All songs on the phone. ref.refresh(songsProvider) rescans.
-final songsProvider = FutureProvider<List<Song>>(
-  (ref) => MediaStoreSource.querySongs(),
-);
+/// All songs on the phone. Rescans when "Hide short audio" changes.
+final songsProvider = FutureProvider<List<Song>>((ref) {
+  final hideShort = ref.watch(settingsProvider.select((s) => s.hideShortAudio));
+  return MediaStoreSource.querySongs(
+    minDuration: hideShort ? const Duration(seconds: 30) : Duration.zero,
+  );
+});
 
 // ---------- Tabs ----------
 
 enum LibraryTab {
   songs('Songs'),
   favourites('Favourites'),
+  playlists('Playlists'),
   albums('Albums'),
   artists('Artists'),
   folders('Folders');
@@ -178,3 +184,19 @@ final favouriteSongsProvider = Provider<List<Song>>((ref) {
       )
       .toList();
 });
+
+// ---------- Playlists ----------
+
+final playlistsProvider = StreamProvider<List<Playlist>>(
+  (ref) => ref.watch(databaseProvider).watchPlaylists(),
+);
+
+final playlistCountsProvider = StreamProvider<Map<int, int>>(
+  (ref) => ref.watch(databaseProvider).watchPlaylistCounts(),
+);
+
+/// .family = one provider per playlist id: playlistEntriesProvider(5) etc.
+final playlistEntriesProvider = StreamProvider.family<List<PlaylistEntry>, int>(
+  (ref, playlistId) =>
+      ref.watch(databaseProvider).watchPlaylistEntries(playlistId),
+);

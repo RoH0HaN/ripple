@@ -7,10 +7,12 @@ import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/default_cover.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
+import '../../core/widgets/ripple_icons.dart';
 import '../player/mini_player.dart';
 import '../player/player_providers.dart';
 import 'data/song.dart';
 import 'library_screen.dart';
+import 'song_options_sheet.dart';
 
 /// Album / artist / folder page: big cover, Play + Shuffle, track list.
 class CollectionScreen extends ConsumerWidget {
@@ -20,12 +22,20 @@ class CollectionScreen extends ConsumerWidget {
     required this.subtitle,
     required this.songs,
     this.round = false,
+    this.topAction,
+    this.extraActions,
   });
 
   final String title;
   final String subtitle;
   final List<Song> songs;
-  final bool round; // round cover for artists
+  final bool round;
+
+  /// Optional button top-right (playlists use it for ⋯).
+  final Widget? topAction;
+
+  /// Extra long-press actions for the song at an index (e.g. "Remove from playlist").
+  final List<SheetAction> Function(int index)? extraActions;
 
   static Route<void> route({
     required String title,
@@ -60,23 +70,28 @@ class CollectionScreen extends ConsumerWidget {
                   sliver: SliverToBoxAdapter(
                     child: Column(
                       children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: GestureDetector(
-                            onTap: () => Navigator.of(context).pop(),
-                            child: Glass(
-                              radius: 22,
-                              child: SizedBox(
-                                width: 44,
-                                height: 44,
-                                child: Icon(
-                                  Icons.arrow_back_ios_new_rounded,
-                                  size: 18,
-                                  color: c.textPrimary,
+                        Row(
+                          children: [
+                            GestureDetector(
+                              onTap: () => Navigator.of(context).pop(),
+                              child: Glass(
+                                radius: 22,
+                                child: SizedBox(
+                                  width: 44,
+                                  height: 44,
+                                  child: Center(
+                                    child: RippleIcon(
+                                      RippleIcons.back,
+                                      size: 20,
+                                      color: c.textPrimary,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
+                            const Spacer(),
+                            ?topAction,
+                          ],
                         ),
                         const SizedBox(height: 8),
                         DefaultCover(
@@ -103,7 +118,7 @@ class CollectionScreen extends ConsumerWidget {
                           children: [
                             Expanded(
                               child: _Pill(
-                                icon: Icons.play_arrow_rounded,
+                                icon: RippleIcons.play,
                                 label: 'Play',
                                 solid: true,
                                 onTap: () => handler.playSongs(songs, 0),
@@ -112,7 +127,7 @@ class CollectionScreen extends ConsumerWidget {
                             const SizedBox(width: 12),
                             Expanded(
                               child: _Pill(
-                                icon: Icons.shuffle_rounded,
+                                icon: RippleIcons.shuffle,
                                 label: 'Shuffle',
                                 onTap: () => handler.playShuffled(songs),
                               ),
@@ -130,6 +145,12 @@ class CollectionScreen extends ConsumerWidget {
                     itemBuilder: (context, i) => SongTile(
                       song: songs[i],
                       onTap: () => handler.playSongs(songs, i),
+                      onLongPress: () => showSongOptions(
+                        context,
+                        ref,
+                        songs[i],
+                        extra: extraActions?.call(i) ?? const [],
+                      ),
                     ),
                   ),
                 ),
@@ -149,7 +170,7 @@ class _Pill extends StatelessWidget {
     required this.onTap,
     this.solid = false,
   });
-  final IconData icon;
+  final RippleIconData icon;
   final String label;
   final VoidCallback onTap;
   final bool solid;
@@ -163,7 +184,7 @@ class _Pill extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 22, color: solid ? c.onSolid : c.textPrimary),
+          RippleIcon(icon, size: 22, color: solid ? c.onSolid : c.textPrimary),
           const SizedBox(width: 6),
           Text(
             label,

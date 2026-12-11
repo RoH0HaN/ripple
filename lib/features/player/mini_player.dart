@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/default_cover.dart';
 import '../../core/widgets/glass.dart';
+import '../../core/widgets/ripple_icons.dart';
 import 'now_playing_screen.dart';
 import 'player_providers.dart';
 
@@ -71,10 +72,8 @@ class MiniPlayer extends ConsumerWidget {
                     IconButton(
                       iconSize: 30,
                       color: c.textPrimary,
-                      icon: Icon(
-                        playing
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
+                      icon: RippleIcon(
+                        playing ? RippleIcons.pause : RippleIcons.play,
                       ),
                       onPressed: playing ? handler.pause : handler.play,
                     ),

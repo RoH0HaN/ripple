@@ -54,6 +54,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Play [songs] as the queue, starting at [index].
   Future<void> playSongs(List<Song> songs, int index) async {
+    if (songs.isEmpty) return;
     await _load(songs, index, Duration.zero);
     player.play(); // not awaited: completes only when playback stops
   }
@@ -207,6 +208,26 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
       jsonEncode([for (final m in queue.value) m.extras?['songId']]),
     );
     await db.writeValue('last.index', '${player.currentIndex ?? 0}');
+  }
+
+  /// Insert right after the current song.
+  Future<void> playNext(Song song) async {
+    final current = player.currentIndex;
+    if (queue.value.isEmpty || current == null) return playSongs([song], 0);
+    final at = current + 1;
+    queue.add([...queue.value]..insert(at, _toMediaItem(song)));
+    await player.insertAudioSource(at, AudioSource.uri(Uri.parse(song.uri)));
+    await _saveQueue();
+  }
+
+  /// Add to the end of the queue.
+  Future<void> addToQueue(Song song) async {
+    if (queue.value.isEmpty || player.currentIndex == null) {
+      return playSongs([song], 0);
+    }
+    queue.add([...queue.value, _toMediaItem(song)]);
+    await player.addAudioSource(AudioSource.uri(Uri.parse(song.uri)));
+    await _saveQueue();
   }
 
   // ---------------- Controls ----------------

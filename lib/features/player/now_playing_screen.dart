@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ripple/core/widgets/slide_up_route.dart';
 
 import '../../core/theme/ripple_colors.dart';
 import '../../core/utils/format.dart';
@@ -10,7 +11,9 @@ import '../../core/widgets/default_cover.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/database/database_provider.dart';
+import '../../core/widgets/ripple_icons.dart';
 import '../library/library_providers.dart';
+import '../library/song_options_sheet.dart';
 import 'player_providers.dart';
 import 'queue_screen.dart';
 
@@ -18,18 +21,7 @@ class NowPlayingScreen extends ConsumerWidget {
   const NowPlayingScreen({super.key});
 
   /// Slides up from the bottom, like opening a sheet.
-  static Route<void> route() => PageRouteBuilder(
-    transitionDuration: const Duration(milliseconds: 350),
-    reverseTransitionDuration: const Duration(milliseconds: 300),
-    pageBuilder: (_, _, _) => const NowPlayingScreen(),
-    transitionsBuilder: (_, animation, _, child) => SlideTransition(
-      position: Tween(
-        begin: const Offset(0, 1),
-        end: Offset.zero,
-      ).chain(CurveTween(curve: Curves.easeOutCubic)).animate(animation),
-      child: child,
-    ),
-  );
+  static Route<void> route() => slideUpRoute(const NowPlayingScreen());
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -56,7 +48,7 @@ class NowPlayingScreen extends ConsumerWidget {
                 Row(
                   children: [
                     _GlassIconButton(
-                      icon: Icons.keyboard_arrow_down_rounded,
+                      icon: RippleIcons.chevronDown,
                       onTap: () => Navigator.of(context).pop(),
                     ),
                     Expanded(
@@ -79,8 +71,14 @@ class NowPlayingScreen extends ConsumerWidget {
                       ),
                     ),
                     _GlassIconButton(
-                      icon: Icons.more_horiz_rounded,
-                      onTap: () {},
+                      icon: RippleIcons.more,
+                      onTap: () {
+                        final id = item.extras?['songId'] as int?;
+                        final song = id == null
+                            ? null
+                            : ref.read(songsByIdProvider)[id];
+                        if (song != null) showSongOptions(context, ref, song);
+                      },
                     ),
                   ],
                 ),
@@ -141,10 +139,8 @@ class NowPlayingScreen extends ConsumerWidget {
                                 .contains(songId);
                         return IconButton(
                           iconSize: 28,
-                          icon: Icon(
-                            isFav
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_border_rounded,
+                          icon: RippleIcon(
+                            isFav ? RippleIcons.heartFilled : RippleIcons.heart,
                             color: isFav ? c.accent : c.textSecondary,
                           ),
                           onPressed: songId == null
@@ -169,8 +165,8 @@ class NowPlayingScreen extends ConsumerWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.queue_music_rounded,
+                        RippleIcon(
+                          RippleIcons.upNext,
                           size: 20,
                           color: c.textPrimary,
                         ),
@@ -194,8 +190,8 @@ class NowPlayingScreen extends ConsumerWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     IconButton(
-                      icon: Icon(
-                        Icons.shuffle_rounded,
+                      icon: RippleIcon(
+                        RippleIcons.shuffle,
                         color: shuffle ? c.accent : c.textSecondary,
                       ),
                       onPressed: () => handler.setShuffleMode(
@@ -207,7 +203,7 @@ class NowPlayingScreen extends ConsumerWidget {
                     IconButton(
                       iconSize: 42,
                       color: c.textPrimary,
-                      icon: const Icon(Icons.skip_previous_rounded),
+                      icon: const RippleIcon(RippleIcons.previous),
                       onPressed: handler.skipToPrevious,
                     ),
                     GestureDetector(
@@ -218,10 +214,8 @@ class NowPlayingScreen extends ConsumerWidget {
                         child: SizedBox(
                           width: 80,
                           height: 80,
-                          child: Icon(
-                            playing
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
+                          child: RippleIcon(
+                            playing ? RippleIcons.pause : RippleIcons.play,
                             size: 42,
                             color: c.textPrimary,
                           ),
@@ -231,14 +225,14 @@ class NowPlayingScreen extends ConsumerWidget {
                     IconButton(
                       iconSize: 42,
                       color: c.textPrimary,
-                      icon: const Icon(Icons.skip_next_rounded),
+                      icon: const RippleIcon(RippleIcons.next),
                       onPressed: handler.skipToNext,
                     ),
                     IconButton(
-                      icon: Icon(
+                      icon: RippleIcon(
                         repeat == AudioServiceRepeatMode.one
-                            ? Icons.repeat_one_rounded
-                            : Icons.repeat_rounded,
+                            ? RippleIcons.repeatOne
+                            : RippleIcons.repeat,
                         color: repeat == AudioServiceRepeatMode.none
                             ? c.textSecondary
                             : c.accent,
@@ -265,7 +259,7 @@ class NowPlayingScreen extends ConsumerWidget {
 
 class _GlassIconButton extends StatelessWidget {
   const _GlassIconButton({required this.icon, required this.onTap});
-  final IconData icon;
+  final RippleIconData icon;
   final VoidCallback onTap;
 
   @override
@@ -277,7 +271,7 @@ class _GlassIconButton extends StatelessWidget {
         child: SizedBox(
           width: 44,
           height: 44,
-          child: Icon(icon, color: context.colors.textPrimary),
+          child: RippleIcon(icon, color: context.colors.textPrimary),
         ),
       ),
     );

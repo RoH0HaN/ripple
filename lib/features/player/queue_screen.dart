@@ -1,24 +1,22 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
+import 'package:ripple/core/widgets/ripple_icons.dart';
 
 import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/default_cover.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
+import '../../core/widgets/slide_up_route.dart';
 import 'player_providers.dart';
-
-import 'package:flutter/services.dart';
 
 typedef _Entry = ({int index, MediaItem item});
 
 class QueueScreen extends ConsumerStatefulWidget {
   const QueueScreen({super.key});
 
-  static Route<void> route() => MaterialPageRoute(
-    builder: (_) => const QueueScreen(),
-    fullscreenDialog: true,
-  );
+  static Route<void> route() => slideUpRoute(const QueueScreen());
 
   @override
   ConsumerState<QueueScreen> createState() => _QueueScreenState();
@@ -67,8 +65,8 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                         child: SizedBox(
                           width: 44,
                           height: 44,
-                          child: Icon(
-                            Icons.keyboard_arrow_down_rounded,
+                          child: RippleIcon(
+                            RippleIcons.chevronDown,
                             color: c.textPrimary,
                           ),
                         ),
@@ -293,10 +291,7 @@ class _QueueRow extends StatelessWidget {
             ),
             IconButton(
               tooltip: 'Remove',
-              icon: Icon(
-                Icons.remove_circle_outline_rounded,
-                color: c.textSecondary,
-              ),
+              icon: RippleIcon(RippleIcons.remove, color: c.textSecondary),
               onPressed: onRemove,
             ),
             ReorderableDragStartListener(
@@ -304,8 +299,8 @@ class _QueueRow extends StatelessWidget {
               enabled: canDrag,
               child: Padding(
                 padding: const EdgeInsets.all(8),
-                child: Icon(
-                  Icons.drag_handle_rounded,
+                child: RippleIcon(
+                  RippleIcons.dragHandle,
                   color: canDrag ? c.textSecondary : c.divider,
                 ),
               ),
