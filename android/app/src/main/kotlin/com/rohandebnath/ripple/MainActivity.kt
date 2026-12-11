@@ -1,5 +1,94 @@
 package com.rohandebnath.ripple
 
+import android.content.ContentUris
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    // Reading thousands of songs is slow, so do it off the main thread.
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+
+        // "ripple/media" is the channel name. Dart uses the same name to call us.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ripple/media")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "sdkInt" -> result.success(Build.VERSION.SDK_INT)
+                    "querySongs" -> io.execute {
+                        try {
+                            val minMs = call.argument<Int>("minDurationMs") ?: 30_000
+                            val songs = querySongs(minMs)
+                            main.post { result.success(songs) }
+                        } catch (e: Exception) {
+                            main.post { result.error("QUERY_FAILED", e.message, null) }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    /** Asks Android's MediaStore (its index of all media files) for music. */
+    private fun querySongs(minDurationMs: Int): List<Map<String, Any?>> {
+        val songs = mutableListOf<Map<String, Any?>>()
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+
+        @Suppress("DEPRECATION")
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.DATE_ADDED,
+        )
+        // Only music, and skip anything shorter than minDurationMs
+        // (voice notes, ringtones). This is the "Hide short audio" setting.
+        val selection =
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ?"
+        val args = arrayOf(minDurationMs.toString())
+        val sort = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+
+        contentResolver.query(collection, projection, selection, args, sort)?.use { c ->
+            val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val albumCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val albumIdCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+            val durCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            @Suppress("DEPRECATION")
+            val dataCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+            val dateCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+
+            while (c.moveToNext()) {
+                val id = c.getLong(idCol)
+                songs.add(
+                    mapOf(
+                        "id" to id,
+                        "title" to c.getString(titleCol),
+                        "artist" to c.getString(artistCol),
+                        "album" to c.getString(albumCol),
+                        "albumId" to c.getLong(albumIdCol),
+                        "durationMs" to c.getLong(durCol),
+                        // content:// address that the player can open
+                        "uri" to ContentUris.withAppendedId(collection, id).toString(),
+                        "path" to c.getString(dataCol),
+                        "dateAdded" to c.getLong(dateCol),
+                    )
+                )
+            }
+        }
+        return songs
+    }
+}

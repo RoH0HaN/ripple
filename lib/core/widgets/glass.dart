@@ -40,11 +40,9 @@ class Glass extends StatelessWidget {
         borderRadius: shape,
         boxShadow: [
           BoxShadow(
-            color: isDark ? const Color(0x47000000) : const Color(0x1F3C2878),
-            blurRadius: 32,
-            offset: const Offset(0, 12),
-            blurStyle:
-                BlurStyle.outer, // shadow only outside, never under the glass
+            color: isDark ? const Color(0x33000000) : const Color(0x143C2878),
+            blurRadius: 24,
+            blurStyle: BlurStyle.outer, // soft halo around the edges only
           ),
         ],
       ),
