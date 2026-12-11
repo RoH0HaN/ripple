@@ -23,14 +23,33 @@ class KeyValues extends Table {
   Set<Column> get primaryKey => {entryKey};
 }
 
-@DriftDatabase(tables: [ResumePositions, KeyValues])
+/// Songs you've hearted.
+class Favourites extends Table {
+  IntColumn get songId => integer()();
+  DateTimeColumn get addedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {songId};
+}
+
+@DriftDatabase(tables: [ResumePositions, KeyValues, Favourites])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
     : super(executor ?? driftDatabase(name: 'ripple'));
 
   /// Bump this when tables change, and add a migration (we'll do one in 2.3).
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    // Fresh install: create every table.
+    onCreate: (m) => m.createAll(),
+    // Existing install: add only what's new since its version.
+    onUpgrade: (m, from, to) async {
+      if (from < 2) await m.createTable(favourites);
+    },
+  );
 
   // ---------- Resume positions ----------
 
@@ -73,4 +92,28 @@ class AppDatabase extends _$AppDatabase {
       .insertOnConflictUpdate(
         KeyValuesCompanion(entryKey: Value(key), entryValue: Value(value)),
       );
+
+  // ---------- Favourites ----------
+
+  /// Favourite song ids, newest first. Live.
+  Stream<List<int>> watchFavouriteIds() =>
+      (select(favourites)..orderBy([(f) => OrderingTerm.desc(f.addedAt)]))
+          .map((f) => f.songId)
+          .watch();
+
+  Future<void> toggleFavourite(int songId) => transaction(() async {
+    final existing = await (select(
+      favourites,
+    )..where((f) => f.songId.equals(songId))).getSingleOrNull();
+    if (existing != null) {
+      await (delete(favourites)..where((f) => f.songId.equals(songId))).go();
+    } else {
+      await into(favourites).insert(
+        FavouritesCompanion(
+          songId: Value(songId),
+          addedAt: Value(DateTime.now()),
+        ),
+      );
+    }
+  });
 }

@@ -477,6 +477,201 @@ class KeyValuesCompanion extends UpdateCompanion<KeyValue> {
   }
 }
 
+class $FavouritesTable extends Favourites
+    with TableInfo<$FavouritesTable, Favourite> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $FavouritesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _songIdMeta = const VerificationMeta('songId');
+  @override
+  late final GeneratedColumn<int> songId = GeneratedColumn<int>(
+    'song_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _addedAtMeta = const VerificationMeta(
+    'addedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> addedAt = GeneratedColumn<DateTime>(
+    'added_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [songId, addedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'favourites';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Favourite> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('song_id')) {
+      context.handle(
+        _songIdMeta,
+        songId.isAcceptableOrUnknown(data['song_id']!, _songIdMeta),
+      );
+    }
+    if (data.containsKey('added_at')) {
+      context.handle(
+        _addedAtMeta,
+        addedAt.isAcceptableOrUnknown(data['added_at']!, _addedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_addedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {songId};
+  @override
+  Favourite map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Favourite(
+      songId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}song_id'],
+      )!,
+      addedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}added_at'],
+      )!,
+    );
+  }
+
+  @override
+  $FavouritesTable createAlias(String alias) {
+    return $FavouritesTable(attachedDatabase, alias);
+  }
+}
+
+class Favourite extends DataClass implements Insertable<Favourite> {
+  final int songId;
+  final DateTime addedAt;
+  const Favourite({required this.songId, required this.addedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['song_id'] = Variable<int>(songId);
+    map['added_at'] = Variable<DateTime>(addedAt);
+    return map;
+  }
+
+  FavouritesCompanion toCompanion(bool nullToAbsent) {
+    return FavouritesCompanion(songId: Value(songId), addedAt: Value(addedAt));
+  }
+
+  factory Favourite.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Favourite(
+      songId: serializer.fromJson<int>(json['songId']),
+      addedAt: serializer.fromJson<DateTime>(json['addedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'songId': serializer.toJson<int>(songId),
+      'addedAt': serializer.toJson<DateTime>(addedAt),
+    };
+  }
+
+  Favourite copyWith({int? songId, DateTime? addedAt}) => Favourite(
+    songId: songId ?? this.songId,
+    addedAt: addedAt ?? this.addedAt,
+  );
+  Favourite copyWithCompanion(FavouritesCompanion data) {
+    return Favourite(
+      songId: data.songId.present ? data.songId.value : this.songId,
+      addedAt: data.addedAt.present ? data.addedAt.value : this.addedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Favourite(')
+          ..write('songId: $songId, ')
+          ..write('addedAt: $addedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(songId, addedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Favourite &&
+          other.songId == this.songId &&
+          other.addedAt == this.addedAt);
+}
+
+class FavouritesCompanion extends UpdateCompanion<Favourite> {
+  final Value<int> songId;
+  final Value<DateTime> addedAt;
+  const FavouritesCompanion({
+    this.songId = const Value.absent(),
+    this.addedAt = const Value.absent(),
+  });
+  FavouritesCompanion.insert({
+    this.songId = const Value.absent(),
+    required DateTime addedAt,
+  }) : addedAt = Value(addedAt);
+  static Insertable<Favourite> custom({
+    Expression<int>? songId,
+    Expression<DateTime>? addedAt,
+  }) {
+    return RawValuesInsertable({
+      if (songId != null) 'song_id': songId,
+      if (addedAt != null) 'added_at': addedAt,
+    });
+  }
+
+  FavouritesCompanion copyWith({Value<int>? songId, Value<DateTime>? addedAt}) {
+    return FavouritesCompanion(
+      songId: songId ?? this.songId,
+      addedAt: addedAt ?? this.addedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (songId.present) {
+      map['song_id'] = Variable<int>(songId.value);
+    }
+    if (addedAt.present) {
+      map['added_at'] = Variable<DateTime>(addedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FavouritesCompanion(')
+          ..write('songId: $songId, ')
+          ..write('addedAt: $addedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -484,6 +679,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this,
   );
   late final $KeyValuesTable keyValues = $KeyValuesTable(this);
+  late final $FavouritesTable favourites = $FavouritesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -491,6 +687,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     resumePositions,
     keyValues,
+    favourites,
   ];
 }
 
@@ -813,6 +1010,139 @@ typedef $$KeyValuesTableProcessedTableManager =
       KeyValue,
       PrefetchHooks Function()
     >;
+typedef $$FavouritesTableCreateCompanionBuilder = FavouritesCompanion Function({
+  Value<int> songId,
+  required DateTime addedAt,
+});
+typedef $$FavouritesTableUpdateCompanionBuilder = FavouritesCompanion Function({
+  Value<int> songId,
+  Value<DateTime> addedAt,
+});
+
+class $$FavouritesTableFilterComposer
+    extends Composer<_$AppDatabase, $FavouritesTable> {
+  $$FavouritesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get songId => $composableBuilder(
+    column: $table.songId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get addedAt => $composableBuilder(
+    column: $table.addedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$FavouritesTableOrderingComposer
+    extends Composer<_$AppDatabase, $FavouritesTable> {
+  $$FavouritesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get songId => $composableBuilder(
+    column: $table.songId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get addedAt => $composableBuilder(
+    column: $table.addedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$FavouritesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $FavouritesTable> {
+  $$FavouritesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get songId =>
+      $composableBuilder(column: $table.songId, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get addedAt =>
+      $composableBuilder(column: $table.addedAt, builder: (column) => column);
+}
+
+class $$FavouritesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $FavouritesTable,
+          Favourite,
+          $$FavouritesTableFilterComposer,
+          $$FavouritesTableOrderingComposer,
+          $$FavouritesTableAnnotationComposer,
+          $$FavouritesTableCreateCompanionBuilder,
+          $$FavouritesTableUpdateCompanionBuilder,
+          (
+            Favourite,
+            BaseReferences<_$AppDatabase, $FavouritesTable, Favourite>,
+          ),
+          Favourite,
+          PrefetchHooks Function()
+        > {
+  $$FavouritesTableTableManager(_$AppDatabase db, $FavouritesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$FavouritesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$FavouritesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$FavouritesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> songId = const Value.absent(),
+            Value<DateTime> addedAt = const Value.absent(),
+          }) => FavouritesCompanion(songId: songId, addedAt: addedAt),
+          createCompanionCallback: ({
+            Value<int> songId = const Value.absent(),
+            required DateTime addedAt,
+          }) => FavouritesCompanion.insert(songId: songId, addedAt: addedAt),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$FavouritesTable, Favourite>(table),
+                  BaseReferences<_$AppDatabase, $FavouritesTable, Favourite>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$FavouritesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $FavouritesTable,
+      Favourite,
+      $$FavouritesTableFilterComposer,
+      $$FavouritesTableOrderingComposer,
+      $$FavouritesTableAnnotationComposer,
+      $$FavouritesTableCreateCompanionBuilder,
+      $$FavouritesTableUpdateCompanionBuilder,
+      (Favourite, BaseReferences<_$AppDatabase, $FavouritesTable, Favourite>),
+      Favourite,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -821,4 +1151,6 @@ class $AppDatabaseManager {
       $$ResumePositionsTableTableManager(_db, _db.resumePositions);
   $$KeyValuesTableTableManager get keyValues =>
       $$KeyValuesTableTableManager(_db, _db.keyValues);
+  $$FavouritesTableTableManager get favourites =>
+      $$FavouritesTableTableManager(_db, _db.favourites);
 }

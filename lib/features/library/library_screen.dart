@@ -74,6 +74,7 @@ class _Header extends ConsumerWidget {
       LibraryTab.albums => ref.watch(filteredAlbumsProvider).length,
       LibraryTab.artists => ref.watch(filteredArtistsProvider).length,
       LibraryTab.folders => ref.watch(filteredFoldersProvider).length,
+      LibraryTab.favourites => ref.watch(favouriteSongsProvider).length,
     };
 
     return Column(
@@ -293,10 +294,10 @@ class _TabContent extends ConsumerWidget {
     final tab = ref.watch(libraryTabProvider);
     final handler = ref.read(audioHandlerProvider);
 
-    Widget empty() => const SliverToBoxAdapter(
+    Widget empty([String message = 'Nothing found']) => SliverToBoxAdapter(
       child: Padding(
-        padding: EdgeInsets.only(top: 60),
-        child: Center(child: Text('Nothing found')),
+        padding: const EdgeInsets.only(top: 60),
+        child: Center(child: Text(message, textAlign: TextAlign.center)),
       ),
     );
 
@@ -311,6 +312,18 @@ class _TabContent extends ConsumerWidget {
                 itemBuilder: (_, i) => SongTile(
                   song: songs[i],
                   onTap: () => handler.playSongs(songs, i),
+                ),
+              );
+
+      case LibraryTab.favourites:
+        final favs = ref.watch(favouriteSongsProvider);
+        sliver = favs.isEmpty
+            ? empty('No favourites yet.\nTap ♥ on Now Playing to add one.')
+            : SliverList.builder(
+                itemCount: favs.length,
+                itemBuilder: (_, i) => SongTile(
+                  song: favs[i],
+                  onTap: () => handler.playSongs(favs, i),
                 ),
               );
 

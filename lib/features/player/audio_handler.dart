@@ -24,10 +24,9 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   static const longFile = Duration(minutes: 20);
 
   Timer? _saveTimer;
-  // The song _onSongChanged last handled. The player repeats the same index
-  // many times (after every seek), so we only react when it really changes.
-  int? _handledIndex;
-  List<MediaItem>? _handledQueue;
+  // The song _onSongChanged last handled. The player repeats events
+  // (after seeks, queue edits), so we only react when the song changes.
+  String? _handledItemId;
 
   Future<void> _init() async {
     final session = await AudioSession.instance;
@@ -97,8 +96,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     }
 
     // Mark this song as handled, so _onSongChanged doesn't seek again.
-    _handledQueue = items;
-    _handledIndex = index;
+    _handledItemId = items[index].id;
 
     queue.add(items);
     mediaItem.add(items[index]);
@@ -119,13 +117,12 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> _onSongChanged(int? index) async {
     final items = queue.value;
     if (index == null || index >= items.length) return;
-
-    // Same song as last time? Ignore it. This stops the seek loop.
-    if (index == _handledIndex && identical(items, _handledQueue)) return;
-    _handledIndex = index;
-    _handledQueue = items;
-
     final item = items[index];
+
+    // Same song as before (a seek, a reorder…)? Nothing to do.
+    if (item.id == _handledItemId) return;
+    _handledItemId = item.id;
+
     mediaItem.add(item);
     await db.writeValue('last.index', '$index');
 
@@ -135,10 +132,8 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     if (id == null || duration == null || duration < longFile) return;
 
     final saved = await db.resumePositionFor(id);
-    // Check it's still the same song after the database read:
-    // you might have tapped another song in the meantime.
-    final stillHere =
-        player.currentIndex == index && identical(queue.value, items);
+    // Still the same song after the database read?
+    final stillHere = mediaItem.value?.id == item.id;
     if (saved != null && saved > const Duration(seconds: 5) && stillHere) {
       await player.seek(saved);
     }
@@ -160,6 +155,58 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     } else if (position > const Duration(seconds: 5)) {
       await db.saveResumePosition(id, position);
     }
+  }
+
+  // ---------------- Queue editing ----------------
+
+  /// Songs that play after the current one, in real play order.
+  /// `index` is the song's position in [queue].
+  List<({int index, MediaItem item})> upNext() {
+    final items = queue.value;
+    final current = player.currentIndex;
+    if (current == null) return const [];
+
+    // Shuffle off: play order is simply our queue order, which we always
+    // keep up to date ourselves. Shuffle on: ask the player for its order.
+    final order = player.shuffleModeEnabled
+        ? player.effectiveIndices
+        : [for (var i = 0; i < items.length; i++) i];
+
+    final pos = order.indexOf(current);
+    if (pos < 0) return const [];
+    return [
+      for (final i in order.skip(pos + 1))
+        if (i < items.length) (index: i, item: items[i]),
+    ];
+  }
+
+  Future<void> removeFromQueue(int index) async {
+    if (index == player.currentIndex) return; // never remove the playing song
+    queue.add([...queue.value]..removeAt(index));
+    await player.removeAudioSourceAt(index);
+    await _saveQueue();
+  }
+
+  Future<void> moveInQueue(int from, int to) async {
+    if (from == to) return;
+    final items = [...queue.value];
+    final moved = items.removeAt(from);
+    items.insert(to, moved);
+    queue.add(items);
+
+    // Remove + insert instead of moveAudioSource: these have clear,
+    // list-like index rules, so the player always matches our list.
+    await player.removeAudioSourceAt(from);
+    await player.insertAudioSource(to, AudioSource.uri(Uri.parse(moved.id)));
+    await _saveQueue();
+  }
+
+  Future<void> _saveQueue() async {
+    await db.writeValue(
+      'last.queue',
+      jsonEncode([for (final m in queue.value) m.extras?['songId']]),
+    );
+    await db.writeValue('last.index', '${player.currentIndex ?? 0}');
   }
 
   // ---------------- Controls ----------------

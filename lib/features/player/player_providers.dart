@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'audio_handler.dart';
 
+import 'dart:async';
+
 /// The audio handler is created in main.dart (before the UI starts)
 /// and handed to Riverpod with an override.
 final audioHandlerProvider = Provider<RippleAudioHandler>(
@@ -26,3 +28,32 @@ final positionProvider = StreamProvider<Duration>(
 final durationProvider = StreamProvider<Duration?>(
   (ref) => ref.watch(audioHandlerProvider).player.durationStream,
 );
+
+/// What plays next. Recalculated when ANY of these change:
+/// our queue list (reorder/remove), the current song, shuffle,
+/// or the player's own sequence.
+final upNextProvider = StreamProvider<List<({int index, MediaItem item})>>((
+  ref,
+) {
+  final handler = ref.watch(audioHandlerProvider);
+  final controller = StreamController<List<({int index, MediaItem item})>>();
+
+  void refresh([_]) => controller.add(handler.upNext());
+
+  final subscriptions = [
+    handler.queue.listen(refresh),
+    handler.player.currentIndexStream.listen(refresh),
+    handler.player.shuffleModeEnabledStream.listen(refresh),
+    handler.player.sequenceStateStream.listen(refresh),
+  ];
+
+  // Clean up when the Up Next screen closes.
+  ref.onDispose(() {
+    for (final s in subscriptions) {
+      s.cancel();
+    }
+    controller.close();
+  });
+
+  return controller.stream;
+});

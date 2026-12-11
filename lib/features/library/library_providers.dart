@@ -46,6 +46,7 @@ final songsProvider = FutureProvider<List<Song>>(
 
 enum LibraryTab {
   songs('Songs'),
+  favourites('Favourites'),
   albums('Albums'),
   artists('Artists'),
   folders('Folders');
@@ -155,4 +156,25 @@ final continueListeningProvider =
 final sessionRestoreProvider = FutureProvider<void>((ref) async {
   final songs = await ref.watch(songsProvider.future);
   await ref.read(audioHandlerProvider).restoreLastSession(songs);
+});
+
+// ---------- Favourites ----------
+
+final favouriteIdsProvider = StreamProvider<List<int>>(
+  (ref) => ref.watch(databaseProvider).watchFavouriteIds(),
+);
+
+final favouriteSongsProvider = Provider<List<Song>>((ref) {
+  final ids = ref.watch(favouriteIdsProvider).value ?? const [];
+  final byId = ref.watch(songsByIdProvider);
+  final q = _q(ref);
+  final songs = [for (final id in ids) ?byId[id]];
+  if (q.isEmpty) return songs;
+  return songs
+      .where(
+        (s) =>
+            s.title.toLowerCase().contains(q) ||
+            s.artist.toLowerCase().contains(q),
+      )
+      .toList();
 });
