@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
@@ -45,6 +47,13 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     ], initialIndex: index);
     player
         .play(); // not awaited: this Future only completes when playback stops
+  }
+
+  /// "Shuffle" button: start at a random song with shuffle on.
+  Future<void> playShuffled(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    await playSongs(songs, Random().nextInt(songs.length));
+    await setShuffleMode(AudioServiceShuffleMode.all);
   }
 
   @override

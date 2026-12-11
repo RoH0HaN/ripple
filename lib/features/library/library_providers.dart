@@ -3,6 +3,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/permissions/media_permission.dart';
 import 'data/media_store_source.dart';
+import 'data/collections.dart';
 import 'data/song.dart';
 
 enum MediaAccess { granted, denied, permanentlyDenied }
@@ -38,3 +39,94 @@ final mediaAccessProvider =
 final songsProvider = FutureProvider<List<Song>>(
   (ref) => MediaStoreSource.querySongs(),
 );
+
+// ---------- Tabs ----------
+
+enum LibraryTab {
+  songs('Songs'),
+  albums('Albums'),
+  artists('Artists'),
+  folders('Folders');
+
+  const LibraryTab(this.label);
+  final String label;
+}
+
+class LibraryTabNotifier extends Notifier<LibraryTab> {
+  @override
+  LibraryTab build() => LibraryTab.songs;
+  void select(LibraryTab tab) => state = tab;
+}
+
+final libraryTabProvider = NotifierProvider<LibraryTabNotifier, LibraryTab>(
+  LibraryTabNotifier.new,
+);
+
+// ---------- Search ----------
+
+class SearchQueryNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+  void set(String query) => state = query;
+}
+
+final searchQueryProvider = NotifierProvider<SearchQueryNotifier, String>(
+  SearchQueryNotifier.new,
+);
+
+String _q(Ref ref) => ref.watch(searchQueryProvider).trim().toLowerCase();
+List<Song> _all(Ref ref) => ref.watch(songsProvider).value ?? const [];
+
+// ---------- Grouped + filtered lists ----------
+// Each one recalculates only when the songs or the search text change.
+
+final filteredSongsProvider = Provider<List<Song>>((ref) {
+  final q = _q(ref);
+  final songs = _all(ref);
+  if (q.isEmpty) return songs;
+  return songs
+      .where(
+        (s) =>
+            s.title.toLowerCase().contains(q) ||
+            s.artist.toLowerCase().contains(q) ||
+            s.album.toLowerCase().contains(q),
+      )
+      .toList();
+});
+
+final albumsProvider = Provider<List<Album>>((ref) => groupAlbums(_all(ref)));
+final artistsProvider = Provider<List<Artist>>(
+  (ref) => groupArtists(_all(ref)),
+);
+final foldersProvider = Provider<List<Folder>>(
+  (ref) => groupFolders(_all(ref)),
+);
+
+final filteredAlbumsProvider = Provider<List<Album>>((ref) {
+  final q = _q(ref);
+  final albums = ref.watch(albumsProvider);
+  if (q.isEmpty) return albums;
+  return albums
+      .where(
+        (a) =>
+            a.title.toLowerCase().contains(q) ||
+            a.artist.toLowerCase().contains(q),
+      )
+      .toList();
+});
+
+final filteredArtistsProvider = Provider<List<Artist>>((ref) {
+  final q = _q(ref);
+  final artists = ref.watch(artistsProvider);
+  return q.isEmpty
+      ? artists
+      : artists.where((a) => a.name.toLowerCase().contains(q)).toList();
+});
+
+final filteredFoldersProvider = Provider<List<Folder>>((ref) {
+  final q = _q(ref);
+  final folders = ref.watch(foldersProvider);
+  return q.isEmpty
+      ? folders
+      : folders.where((f) => f.path.toLowerCase().contains(q)).toList();
+});

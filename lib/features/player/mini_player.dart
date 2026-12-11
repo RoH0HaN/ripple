@@ -103,3 +103,24 @@ class MiniPlayer extends ConsumerWidget {
     );
   }
 }
+
+/// Puts the mini-player at the bottom of any screen.
+class WithMiniPlayer extends StatelessWidget {
+  const WithMiniPlayer({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned.fill(child: child),
+        Positioned(
+          left: 14,
+          right: 14,
+          bottom: MediaQuery.paddingOf(context).bottom + 12,
+          child: const MiniPlayer(),
+        ),
+      ],
+    );
+  }
+}
