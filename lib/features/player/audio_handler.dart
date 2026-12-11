@@ -1,52 +1,62 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../../core/database/app_database.dart';
 import '../library/data/song.dart';
 
 /// The heart of playback. audio_service runs it in a foreground service,
 /// so music keeps playing with the screen off, and it powers the
 /// notification, lock screen and headphone buttons.
 class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
-  RippleAudioHandler() {
+  RippleAudioHandler(this.db) {
     _init();
   }
 
+  final AppDatabase db;
   final AudioPlayer player = AudioPlayer();
 
+  /// Files at least this long remember where you stopped.
+  static const longFile = Duration(minutes: 20);
+
+  Timer? _saveTimer;
+  // The song _onSongChanged last handled. The player repeats the same index
+  // many times (after every seek), so we only react when it really changes.
+  int? _handledIndex;
+  List<MediaItem>? _handledQueue;
+
   Future<void> _init() async {
-    // We're a music app: pause for calls, lower volume for navigation voices.
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
 
-    // Any change in the player → update the notification / lock screen.
     player.playbackEventStream.listen(
       (_) => _broadcastState(),
       onError: (Object e, StackTrace st) => _broadcastState(),
     );
-    player.playingStream.listen((_) => _broadcastState());
+    player.playingStream.listen((playing) {
+      _broadcastState();
+      if (!playing) _saveProgress(); // save immediately when paused
+    });
     player.shuffleModeEnabledStream.listen((_) => _broadcastState());
     player.loopModeStream.listen((_) => _broadcastState());
+    player.currentIndexStream.listen(_onSongChanged);
 
-    // When the player moves to another song, publish that song's details.
-    player.currentIndexStream.listen((index) {
-      final items = queue.value;
-      if (index != null && index < items.length) mediaItem.add(items[index]);
+    // While playing, save progress every 5 seconds.
+    _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (player.playing) _saveProgress();
     });
   }
 
+  // ---------------- Loading songs ----------------
+
   /// Play [songs] as the queue, starting at [index].
   Future<void> playSongs(List<Song> songs, int index) async {
-    final items = songs.map(_toMediaItem).toList();
-    queue.add(items);
-    mediaItem.add(items[index]);
-    await player.setAudioSources([
-      for (final s in songs) AudioSource.uri(Uri.parse(s.uri)),
-    ], initialIndex: index);
-    player
-        .play(); // not awaited: this Future only completes when playback stops
+    await _load(songs, index, Duration.zero);
+    player.play(); // not awaited: completes only when playback stops
   }
 
   /// "Shuffle" button: start at a random song with shuffle on.
@@ -55,6 +65,104 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     await playSongs(songs, Random().nextInt(songs.length));
     await setShuffleMode(AudioServiceShuffleMode.all);
   }
+
+  /// Put back the queue from last time (paused), if nothing is loaded yet.
+  Future<void> restoreLastSession(List<Song> library) async {
+    if (mediaItem.value != null) return;
+    final raw = await db.readValue('last.queue');
+    if (raw == null) return;
+
+    final byId = {for (final s in library) s.id: s};
+    final ids = (jsonDecode(raw) as List).cast<int>();
+    final songs = [for (final id in ids) ?byId[id]];
+    if (songs.isEmpty) return;
+
+    final index = (int.tryParse(await db.readValue('last.index') ?? '') ?? 0)
+        .clamp(0, songs.length - 1);
+    final position = Duration(
+      milliseconds:
+          int.tryParse(await db.readValue('last.position') ?? '') ?? 0,
+    );
+    await _load(songs, index, position);
+  }
+
+  Future<void> _load(List<Song> songs, int index, Duration position) async {
+    final items = songs.map(_toMediaItem).toList();
+
+    // A long file starting from zero? Start where we stopped last time.
+    var start = position;
+    final first = songs[index];
+    if (start == Duration.zero && first.duration >= longFile) {
+      start = await db.resumePositionFor(first.id) ?? Duration.zero;
+    }
+
+    // Mark this song as handled, so _onSongChanged doesn't seek again.
+    _handledQueue = items;
+    _handledIndex = index;
+
+    queue.add(items);
+    mediaItem.add(items[index]);
+    await db.writeValue(
+      'last.queue',
+      jsonEncode([for (final s in songs) s.id]),
+    );
+    await db.writeValue('last.index', '$index');
+    await player.setAudioSources(
+      [for (final s in songs) AudioSource.uri(Uri.parse(s.uri))],
+      initialIndex: index,
+      initialPosition: start,
+    );
+  }
+
+  // ---------------- Remembering ----------------
+
+  Future<void> _onSongChanged(int? index) async {
+    final items = queue.value;
+    if (index == null || index >= items.length) return;
+
+    // Same song as last time? Ignore it. This stops the seek loop.
+    if (index == _handledIndex && identical(items, _handledQueue)) return;
+    _handledIndex = index;
+    _handledQueue = items;
+
+    final item = items[index];
+    mediaItem.add(item);
+    await db.writeValue('last.index', '$index');
+
+    // Moved onto a long file by itself (next / previous / auto-advance)?
+    final id = item.extras?['songId'] as int?;
+    final duration = item.duration;
+    if (id == null || duration == null || duration < longFile) return;
+
+    final saved = await db.resumePositionFor(id);
+    // Check it's still the same song after the database read:
+    // you might have tapped another song in the meantime.
+    final stillHere =
+        player.currentIndex == index && identical(queue.value, items);
+    if (saved != null && saved > const Duration(seconds: 5) && stillHere) {
+      await player.seek(saved);
+    }
+  }
+
+  Future<void> _saveProgress() async {
+    final item = mediaItem.value;
+    if (item == null) return;
+    final position = player.position;
+    await db.writeValue('last.position', '${position.inMilliseconds}');
+
+    final id = item.extras?['songId'] as int?;
+    final duration = player.duration ?? item.duration;
+    if (id == null || duration == null || duration < longFile) return;
+
+    // Within the last 30 seconds counts as finished.
+    if (duration - position < const Duration(seconds: 30)) {
+      await db.clearResumePosition(id);
+    } else if (position > const Duration(seconds: 5)) {
+      await db.saveResumePosition(id, position);
+    }
+  }
+
+  // ---------------- Controls ----------------
 
   @override
   Future<void> play() => player.play();
@@ -70,7 +178,6 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> skipToPrevious() async {
-    // Like every music app: past 3 seconds, "previous" restarts the song.
     if (player.position > const Duration(seconds: 3)) {
       await player.seek(Duration.zero);
     } else {
@@ -100,9 +207,13 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> stop() async {
+    await _saveProgress();
+    _saveTimer?.cancel();
     await player.stop();
     await super.stop();
   }
+
+  // ---------------- Notification state ----------------
 
   void _broadcastState() {
     final playing = player.playing;

@@ -18,6 +18,7 @@ class LibraryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final songs = ref.watch(songsProvider);
+    ref.watch(sessionRestoreProvider); // put last session back once songs load
 
     return Scaffold(
       body: GlowBackground(
@@ -115,6 +116,7 @@ class _Header extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 14),
+        const _ContinueCard(),
         Text(
           '$count ${tab.label.toLowerCase()}',
           style: t.bodyMedium?.copyWith(color: c.textSecondary),
@@ -188,6 +190,93 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
             else
               const SizedBox(width: 14),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Continue listening": the long file you were last in.
+class _ContinueCard extends ConsumerWidget {
+  const _ContinueCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final resume = ref.watch(continueListeningProvider).value;
+    final searching = ref.watch(searchQueryProvider).isNotEmpty;
+    if (resume == null || searching) return const SizedBox.shrink();
+
+    final c = context.colors;
+    final t = Theme.of(context).textTheme;
+    final song = resume.song;
+    final total = song.duration.inMilliseconds;
+    final progress = total == 0 ? 0.0 : resume.position.inMilliseconds / total;
+    final left = song.duration - resume.position;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: GestureDetector(
+        onTap: () => ref.read(audioHandlerProvider).playSongs([song], 0),
+        child: Glass(
+          radius: 24,
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              DefaultCover(seed: song.title, size: 58, radius: 16),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'CONTINUE LISTENING',
+                      style: t.labelSmall?.copyWith(color: c.textSecondary),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      song.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: LinearProgressIndicator(
+                              value: progress.clamp(0.0, 1.0),
+                              minHeight: 4,
+                              color: c.accent,
+                              backgroundColor: c.divider,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${formatDuration(left)} left',
+                          style: t.bodyMedium?.copyWith(
+                            color: c.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Glass(
+                radius: 22,
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Icon(Icons.play_arrow_rounded, color: c.textPrimary),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

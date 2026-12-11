@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../core/database/database_provider.dart';
 import '../../core/permissions/media_permission.dart';
+import '../player/player_providers.dart';
 import 'data/media_store_source.dart';
 import 'data/collections.dart';
 import 'data/song.dart';
@@ -129,4 +131,28 @@ final filteredFoldersProvider = Provider<List<Folder>>((ref) {
   return q.isEmpty
       ? folders
       : folders.where((f) => f.path.toLowerCase().contains(q)).toList();
+});
+
+// ---------- Remembering ----------
+
+final songsByIdProvider = Provider<Map<int, Song>>(
+  (ref) => {for (final s in _all(ref)) s.id: s},
+);
+
+/// The long file you were last in, and where you stopped. Live from the database.
+final continueListeningProvider =
+    StreamProvider<({Song song, Duration position})?>((ref) {
+      final db = ref.watch(databaseProvider);
+      final byId = ref.watch(songsByIdProvider);
+      return db.watchLatestResume().map((row) {
+        final song = row == null ? null : byId[row.songId];
+        if (row == null || song == null) return null;
+        return (song: song, position: Duration(milliseconds: row.positionMs));
+      });
+    });
+
+/// Runs once when the songs are loaded: puts last session's queue back.
+final sessionRestoreProvider = FutureProvider<void>((ref) async {
+  final songs = await ref.watch(songsProvider.future);
+  await ref.read(audioHandlerProvider).restoreLastSession(songs);
 });
