@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/glass.dart';
@@ -7,6 +8,7 @@ import '../../core/widgets/ripple_icons.dart';
 import '../library/library_screen.dart';
 import '../player/mini_player.dart';
 import '../settings/settings_screen.dart';
+import '../player/glow_providers.dart';
 
 /// The main screen: tabs (Library, Settings; Together comes in Milestone 5),
 /// the floating mini-player, and the glass tab bar.
@@ -24,7 +26,10 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      body: GlowBackground(
+      body: Consumer(
+        // Only this small part rebuilds when the glows change.
+        builder: (context, ref, child) =>
+            GlowBackground(glows: ref.watch(appGlowsProvider), child: child!),
         child: Stack(
           children: [
             // IndexedStack keeps both tabs alive, so scroll position

@@ -31,6 +31,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(hideShortAudio: hide);
     _db.writeValue('settings.hideShort', '$hide');
   }
+
+  void setFollowArt(bool follow) {
+    state = state.copyWith(followArt: follow);
+    _db.writeValue('settings.followArt', '$follow');
+  }
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(

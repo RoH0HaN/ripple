@@ -76,6 +76,14 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+              _Row(
+                title: 'Colours follow album art',
+                subtitle: 'Background glows match the song that’s playing',
+                trailing: _RippleSwitch(
+                  value: settings.followArt,
+                  onChanged: notifier.setFollowArt,
+                ),
+              ),
             ],
           ),
 

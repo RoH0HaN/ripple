@@ -16,6 +16,7 @@ import '../library/library_providers.dart';
 import '../library/song_options_sheet.dart';
 import 'player_providers.dart';
 import 'queue_screen.dart';
+import 'glow_providers.dart';
 
 class NowPlayingScreen extends ConsumerWidget {
   const NowPlayingScreen({super.key});
@@ -39,6 +40,7 @@ class NowPlayingScreen extends ConsumerWidget {
 
     return Scaffold(
       body: GlowBackground(
+        glows: ref.watch(appGlowsProvider),
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),

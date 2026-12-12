@@ -69,12 +69,18 @@ class GlowBackground extends StatelessWidget {
   Widget _blob(Color color, Alignment at, double size, double opacity) {
     return Align(
       alignment: at,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: color.withValues(alpha: opacity),
+      // Animates from the previous colour to the new one whenever `color` changes.
+      child: TweenAnimationBuilder<Color?>(
+        tween: ColorTween(end: color),
+        duration: const Duration(milliseconds: 900),
+        curve: Curves.easeInOut,
+        builder: (_, animated, _) => Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: (animated ?? color).withValues(alpha: opacity),
+          ),
         ),
       ),
     );

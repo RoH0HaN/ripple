@@ -22,14 +22,19 @@ class DefaultCover extends StatelessWidget {
     [Color(0xFFA7B6FF), Color(0xFFFF9AD5)], // Haze
   ];
 
-  @override
-  Widget build(BuildContext context) {
-    // A simple stable hash, so a song keeps its cover between app launches.
+  /// The colours of the default cover for [seed] (also used as its glow).
+  static List<Color> paletteFor(String seed) {
     final hash = seed.codeUnits.fold<int>(
       0,
       (h, c) => (h * 31 + c) & 0x7fffffff,
     );
-    final colors = _palettes[hash % _palettes.length];
+    return _palettes[hash % _palettes.length];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // A simple stable hash, so a song keeps its cover between app launches.
+    final colors = paletteFor(seed);
 
     return Container(
       width: size,

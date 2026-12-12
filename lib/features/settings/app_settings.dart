@@ -21,21 +21,25 @@ class AppSettings {
     this.themeMode = ThemeMode.system,
     this.accent = AccentChoice.lavender,
     this.hideShortAudio = true,
+    this.followArt = true,
   });
 
   final ThemeMode themeMode;
   final AccentChoice accent;
   final bool hideShortAudio;
+  final bool followArt; // glows follow the current song's cover
 
   AppSettings copyWith({
     ThemeMode? themeMode,
     AccentChoice? accent,
     bool? hideShortAudio,
+    bool? followArt,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
       accent: accent ?? this.accent,
       hideShortAudio: hideShortAudio ?? this.hideShortAudio,
+      followArt: followArt ?? this.followArt,
     );
   }
 
@@ -56,6 +60,7 @@ class AppSettings {
         AccentChoice.lavender,
       ),
       hideShortAudio: await db.readValue('settings.hideShort') != 'false',
+            followArt: await db.readValue('settings.followArt') != 'false',
     );
   }
 }
