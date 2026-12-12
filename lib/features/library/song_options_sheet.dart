@@ -77,11 +77,11 @@ Future<void> showSongOptions(
     actions: [
       sheetAction(RippleIcons.upNext, 'Play next', () {
         handler.playNext(song);
-        showToast(context, 'Playing next');
+        showToast(context, 'Playing next', icon: RippleIcons.upNext);
       }),
       sheetAction(RippleIcons.add, 'Add to queue', () {
         handler.addToQueue(song);
-        showToast(context, 'Added to queue');
+        showToast(context, 'Added to queue', icon: RippleIcons.add);
       }),
       sheetAction(
         RippleIcons.playlistAdd,
@@ -147,6 +147,7 @@ Future<void> showAddToPlaylist(BuildContext context, WidgetRef ref, Song song) {
             showToast(
               context,
               added ? 'Added to ${p.name}' : 'Already in ${p.name}',
+              icon: added ? RippleIcons.check : RippleIcons.playlistAdd,
             );
           }
         }),
