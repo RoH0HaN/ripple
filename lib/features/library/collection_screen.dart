@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/ripple_colors.dart';
-import '../../core/widgets/default_cover.dart';
+import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/ripple_icons.dart';
@@ -24,8 +24,10 @@ class CollectionScreen extends ConsumerWidget {
     this.round = false,
     this.topAction,
     this.extraActions,
+    this.coverSongId,
   });
 
+  final int? coverSongId;
   final String title;
   final String subtitle;
   final List<Song> songs;
@@ -41,9 +43,11 @@ class CollectionScreen extends ConsumerWidget {
     required String title,
     required String subtitle,
     required List<Song> songs,
+    int? coverSongId,
     bool round = false,
   }) => MaterialPageRoute(
     builder: (_) => CollectionScreen(
+      coverSongId: coverSongId,
       title: title,
       subtitle: subtitle,
       songs: songs,
@@ -94,7 +98,8 @@ class CollectionScreen extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        DefaultCover(
+                        ArtworkImage(
+                          songId: coverSongId,
                           seed: title,
                           size: cover,
                           radius: round ? cover / 2 : 28,

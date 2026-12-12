@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/app_database.dart';
+import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/utils/format.dart';
@@ -220,7 +221,12 @@ class _ContinueCard extends ConsumerWidget {
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              DefaultCover(seed: song.title, size: 58, radius: 16),
+              ArtworkImage(
+                songId: song.id,
+                seed: song.title,
+                size: 58,
+                radius: 16,
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -378,10 +384,12 @@ class _TabContent extends ConsumerWidget {
                 itemBuilder: (context, i) {
                   final a = albums[i];
                   return _AlbumCard(
+                    coverSongId: a.songs.first.id,
                     title: a.title,
                     subtitle: '${a.artist} · ${a.songs.length}',
                     onTap: () => Navigator.of(context).push(
                       CollectionScreen.route(
+                        coverSongId: a.songs.first.id,
                         title: a.title,
                         subtitle: '${a.artist} · ${a.songs.length} songs',
                         songs: a.songs,
@@ -400,11 +408,17 @@ class _TabContent extends ConsumerWidget {
                 itemBuilder: (context, i) {
                   final a = artists[i];
                   return _RowTile(
-                    leading: DefaultCover(seed: a.name, size: 52, radius: 26),
+                    leading: ArtworkImage(
+                      songId: a.songs.first.id,
+                      seed: a.name,
+                      size: 52,
+                      radius: 26,
+                    ),
                     title: a.name,
                     subtitle: '${a.songs.length} songs',
                     onTap: () => Navigator.of(context).push(
                       CollectionScreen.route(
+                        coverSongId: a.songs.first.id,
                         title: a.name,
                         subtitle: 'Artist · ${a.songs.length} songs',
                         songs: a.songs,
@@ -437,6 +451,7 @@ class _TabContent extends ConsumerWidget {
                     subtitle: '${f.songs.length} songs · ${f.path}',
                     onTap: () => Navigator.of(context).push(
                       CollectionScreen.route(
+                        coverSongId: f.songs.first.id,
                         title: f.name,
                         subtitle: 'Folder · ${f.songs.length} songs',
                         songs: f.songs,
@@ -459,7 +474,9 @@ class _AlbumCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.coverSongId,
   });
+  final int? coverSongId;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
@@ -474,7 +491,12 @@ class _AlbumCard extends StatelessWidget {
         builder: (context, box) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            DefaultCover(seed: title, size: box.maxWidth, radius: 20),
+            ArtworkImage(
+              songId: coverSongId,
+              seed: title,
+              size: box.maxWidth,
+              radius: 20,
+            ),
             const SizedBox(height: 8),
             Text(
               title,
@@ -569,7 +591,7 @@ class SongTile extends StatelessWidget {
         height: 62,
         child: Row(
           children: [
-            DefaultCover(seed: song.title),
+            ArtworkImage(songId: song.id, seed: song.title, size: 46),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

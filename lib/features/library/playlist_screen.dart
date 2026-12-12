@@ -37,6 +37,7 @@ class PlaylistScreen extends ConsumerWidget {
     ];
 
     return CollectionScreen(
+      coverSongId: rows.isEmpty ? null : rows.first.song.id,
       title: playlist.name,
       subtitle: 'Playlist · ${rows.length} songs',
       songs: [for (final r in rows) r.song],

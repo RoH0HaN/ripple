@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:ripple/core/widgets/ripple_icons.dart';
 
 import '../../core/theme/ripple_colors.dart';
-import '../../core/widgets/default_cover.dart';
+import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/slide_up_route.dart';
@@ -87,7 +87,12 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                     padding: const EdgeInsets.all(12),
                     child: Row(
                       children: [
-                        DefaultCover(seed: current.title, size: 52, radius: 14),
+                        ArtworkImage(
+                          songId: current.extras?['songId'] as int?,
+                          seed: current.title,
+                          size: 52,
+                          radius: 14,
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -267,7 +272,12 @@ class _QueueRow extends StatelessWidget {
         height: 62,
         child: Row(
           children: [
-            DefaultCover(seed: item.title, size: 44, radius: 11),
+            ArtworkImage(
+              songId: item.extras?['songId'] as int?,
+              seed: item.title,
+              size: 44,
+              radius: 11,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

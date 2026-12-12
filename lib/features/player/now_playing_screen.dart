@@ -7,7 +7,7 @@ import 'package:ripple/core/widgets/slide_up_route.dart';
 
 import '../../core/theme/ripple_colors.dart';
 import '../../core/utils/format.dart';
-import '../../core/widgets/default_cover.dart';
+import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/database/database_provider.dart';
@@ -96,10 +96,12 @@ class NowPlayingScreen extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  child: DefaultCover(
+                  child: ArtworkImage(
+                    songId: item.extras?['songId'] as int?,
                     seed: item.title,
                     size: coverSize,
                     radius: 30,
+                    large: true,
                   ),
                 ),
                 const Spacer(),

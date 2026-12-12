@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../../core/database/app_database.dart';
 import '../library/data/song.dart';
+import '../library/data/artwork_source.dart';
 
 /// The heart of playback. audio_service runs it in a foreground service,
 /// so music keeps playing with the screen off, and it powers the
@@ -101,6 +102,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
 
     queue.add(items);
     mediaItem.add(items[index]);
+    unawaited(_attachArt(items[index]));
     await db.writeValue(
       'last.queue',
       jsonEncode([for (final s in songs) s.id]),
@@ -125,6 +127,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     _handledItemId = item.id;
 
     mediaItem.add(item);
+    unawaited(_attachArt(item));
     await db.writeValue('last.index', '$index');
 
     // Moved onto a long file by itself (next / previous / auto-advance)?
@@ -155,6 +158,17 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
       await db.clearResumePosition(id);
     } else if (position > const Duration(seconds: 5)) {
       await db.saveResumePosition(id, position);
+    }
+  }
+
+  /// Give the notification / lock screen the song's cover (if it has one).
+  Future<void> _attachArt(MediaItem item) async {
+    final id = item.extras?['songId'] as int?;
+    if (id == null) return;
+    final uri = await ArtworkSource.fileFor(id);
+    // Still the same song? (You may have skipped while it loaded.)
+    if (uri != null && mediaItem.value?.id == item.id) {
+      mediaItem.add(item.copyWith(artUri: uri));
     }
   }
 

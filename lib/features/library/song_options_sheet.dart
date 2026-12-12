@@ -5,7 +5,7 @@ import '../../core/database/app_database.dart';
 import '../../core/database/database_provider.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/utils/format.dart';
-import '../../core/widgets/default_cover.dart';
+import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/ripple_icons.dart';
@@ -99,6 +99,7 @@ Future<void> showSongOptions(
           'Go to album',
           () => navigator.push(
             CollectionScreen.route(
+              coverSongId: album.songs.first.id,
               title: album.title,
               subtitle: '${album.artist} · ${album.songs.length} songs',
               songs: album.songs,
@@ -111,6 +112,7 @@ Future<void> showSongOptions(
           'Go to artist',
           () => navigator.push(
             CollectionScreen.route(
+              coverSongId: artist.songs.first.id,
               title: artist.name,
               subtitle: 'Artist · ${artist.songs.length} songs',
               songs: artist.songs,
@@ -183,7 +185,7 @@ class _SongHeader extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Row(
       children: [
-        DefaultCover(seed: song.title, size: 50, radius: 13),
+        ArtworkImage(songId: song.id, seed: song.title, size: 50, radius: 13),
         const SizedBox(width: 12),
         Expanded(
           child: Column(

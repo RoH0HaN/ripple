@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/ripple_colors.dart';
-import '../../core/widgets/default_cover.dart';
+import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/ripple_icons.dart';
 import 'now_playing_screen.dart';
@@ -42,7 +42,12 @@ class MiniPlayer extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Row(
                   children: [
-                    DefaultCover(seed: item.title, size: 44, radius: 22),
+                    ArtworkImage(
+                      songId: item.extras?['songId'] as int?,
+                      seed: item.title,
+                      size: 44,
+                      radius: 22,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(

@@ -9,10 +9,17 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
 import com.ryanheise.audioservice.AudioServiceActivity
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.util.Size
+import java.io.ByteArrayOutputStream
 
 class MainActivity : AudioServiceActivity() {
     // Reading thousands of songs is slow, so do it off the main thread.
     private val io = Executors.newSingleThreadExecutor()
+    private val art = Executors.newFixedThreadPool(3)
     private val main = Handler(Looper.getMainLooper())
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -31,6 +38,12 @@ class MainActivity : AudioServiceActivity() {
                         } catch (e: Exception) {
                             main.post { result.error("QUERY_FAILED", e.message, null) }
                         }
+                    }
+                    "artwork" -> art.execute {
+                        val id = call.argument<Number>("id")!!.toLong()
+                        val size = call.argument<Int>("size") ?: 256
+                        val bytes = try { loadArtwork(id, size) } catch (e: Exception) { null }
+                        main.post { result.success(bytes) } // null = no cover
                     }
                     else -> result.notImplemented()
                 }
@@ -101,5 +114,44 @@ class MainActivity : AudioServiceActivity() {
             }
         }
         return songs
+    }
+
+    /** The song's cover as JPEG bytes, about size×size, or null if it has none. */
+    private fun loadArtwork(id: Long, size: Int): ByteArray? {
+        val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+
+        // Android 10+: ask the system for a thumbnail (fast, cached by Android).
+        val thumb: Bitmap? = if (Build.VERSION.SDK_INT >= 29) {
+            try { contentResolver.loadThumbnail(uri, Size(size, size), null) } catch (e: Exception) { null }
+        } else null
+
+        // Otherwise (or if that failed): read the picture embedded in the file.
+        val bitmap = thumb ?: embeddedPicture(uri, size) ?: return null
+
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+        return out.toByteArray()
+    }
+
+    private fun embeddedPicture(uri: Uri, size: Int): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(this, uri)
+            val data = retriever.embeddedPicture ?: return null
+            // Measure first, then decode at a reduced size, so we don't load
+            // a 3000×3000 cover into memory just to show it at 256 px.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= size && bounds.outHeight / (sample * 2) >= size) {
+                sample *= 2
+            }
+            BitmapFactory.decodeByteArray(data, 0, data.size,
+                BitmapFactory.Options().apply { inSampleSize = sample })
+        } catch (e: Exception) {
+            null
+        } finally {
+            retriever.release()
+        }
     }
 }
