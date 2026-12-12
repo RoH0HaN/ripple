@@ -1,0 +1,11 @@
+# Generates Ripple's launcher icons: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: false
+  min_sdk_android: 26
+  image_path: "assets/icon/ripple_icon.png"
+  adaptive_icon_background: "assets/icon/ripple_background.png"
+  adaptive_icon_foreground: "assets/icon/ripple_foreground.png"
+  adaptive_icon_monochrome: "assets/icon/ripple_monochrome.png"
+  # Our foreground is already sized for Android's visible area, so no extra padding.
+  adaptive_icon_foreground_inset: 0

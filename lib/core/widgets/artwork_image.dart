@@ -5,7 +5,8 @@ import '../../features/library/artwork_providers.dart';
 import 'default_cover.dart';
 
 /// A song's real cover if it has one, otherwise its default cover.
-/// Fades smoothly from the default to the real cover when it arrives.
+/// The default cover is always drawn underneath; the real cover sits
+/// on top and fades in once it has been decoded.
 class ArtworkImage extends ConsumerWidget {
   const ArtworkImage({
     super.key,
@@ -37,19 +38,37 @@ class ArtworkImage extends ConsumerWidget {
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 250),
-        child: bytes == null
-            ? KeyedSubtree(key: const ValueKey('default'), child: fallback)
-            : Image.memory(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 1. Default cover, always underneath
+            fallback,
+
+            // 2. Real cover on top, fades in when ready
+            if (bytes != null)
+              Image.memory(
                 bytes,
-                key: ValueKey(id),
                 width: size,
                 height: size,
                 fit: BoxFit.cover,
-                gaplessPlayback: true,
+                gaplessPlayback:
+                    true, // keep old picture until new one is ready
                 cacheWidth: pixels, // decode only as many pixels as we show
+                frameBuilder: (context, child, frame, wasSyncLoaded) {
+                  if (wasSyncLoaded) return child; // already cached → show now
+                  return AnimatedOpacity(
+                    opacity: frame == null ? 0 : 1,
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeOut,
+                    child: child,
+                  );
+                },
               ),
+          ],
+        ),
       ),
     );
   }

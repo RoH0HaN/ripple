@@ -22,6 +22,7 @@ Future<void> main() async {
       androidNotificationChannelId: 'com.rohandebnath.ripple.channel.audio',
       androidNotificationChannelName: 'Music playback',
       androidStopForegroundOnPause: false,
+      androidNotificationIcon: 'drawable/ic_stat_ripple', // ← new
     ),
   );
 
