@@ -14,6 +14,7 @@ import '../../core/database/database_provider.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../library/library_providers.dart';
 import '../library/song_options_sheet.dart';
+import '../lyrics/lyrics_screen.dart';
 import 'player_providers.dart';
 import 'queue_screen.dart';
 import 'glow_providers.dart';
@@ -158,32 +159,31 @@ class NowPlayingScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 14),
-                GestureDetector(
-                  onTap: () => Navigator.of(context).push(QueueScreen.route()),
-                  child: Glass(
-                    radius: 22,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 10,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _PillButton(
+                      icon: Icon(
+                        Icons.lyrics_rounded,
+                        size: 20,
+                        color: c.textPrimary,
+                      ),
+                      label: 'Lyrics',
+                      onTap: () =>
+                          Navigator.of(context).push(LyricsScreen.route()),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        RippleIcon(
-                          RippleIcons.upNext,
-                          size: 20,
-                          color: c.textPrimary,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Up Next',
-                          style: t.bodyLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+                    const SizedBox(width: 10),
+                    _PillButton(
+                      icon: RippleIcon(
+                        RippleIcons.upNext,
+                        size: 20,
+                        color: c.textPrimary,
+                      ),
+                      label: 'Up Next',
+                      onTap: () =>
+                          Navigator.of(context).push(QueueScreen.route()),
                     ),
-                  ),
+                  ],
                 ),
                 const SizedBox(height: 18),
                 const _SeekBar(),
@@ -349,6 +349,40 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
           ],
         ),
       ],
+    );
+  }
+}
+
+class _PillButton extends StatelessWidget {
+  const _PillButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+  final Widget icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Glass(
+        radius: 22,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            icon,
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.bodyLarge
+                  ?.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

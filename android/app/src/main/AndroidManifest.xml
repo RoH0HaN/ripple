@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- Read music files: Android 13 and newer -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- Read music files: Android 12 and older -->
@@ -10,6 +11,7 @@
         android:maxSdkVersion="32" />
     <application
         android:label="Ripple"
+        android:requestLegacyExternalStorage="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
