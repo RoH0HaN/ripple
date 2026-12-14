@@ -8,6 +8,7 @@ import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/slide_up_route.dart';
+import '../../core/database/database_provider.dart';
 import '../player/glow_providers.dart';
 import '../player/player_providers.dart';
 import 'data/lyrics.dart';
@@ -21,7 +22,7 @@ class LyricsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final item = ref.watch(currentItemProvider).value;
-    final path = ref.watch(currentSongPathProvider);
+    final id = ref.watch(currentSongIdProvider);
     if (item == null) return const Scaffold();
 
     return Scaffold(
@@ -32,10 +33,9 @@ class LyricsScreen extends ConsumerWidget {
             children: [
               _TopBar(item: item),
               Expanded(
-                child: path == null
+                child: id == null
                     ? const _Message('No lyrics for this song')
-                    // New song → new key → fresh scroll position
-                    : _LyricsBody(key: ValueKey(path), path: path),
+                    : _LyricsBody(key: ValueKey(id), songId: id),
               ),
             ],
           ),
@@ -108,23 +108,25 @@ class _TopBar extends StatelessWidget {
 // ---------------------------------------------------------------- states
 
 class _LyricsBody extends ConsumerWidget {
-  const _LyricsBody({super.key, required this.path});
-  final String path;
+  const _LyricsBody({super.key, required this.songId});
+  final int songId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final access = ref.watch(fileAccessProvider);
-    if (access.value == false) return const _AccessCard();
-
+    final access = ref.watch(fileAccessProvider).value ?? false;
     return ref
-        .watch(lyricsProvider(path))
+        .watch(lyricsProvider(songId))
         .when(
+          skipLoadingOnRefresh:
+              false, // ← show the spinner on "Search again" too
           loading: () =>
               const Center(child: CircularProgressIndicator.adaptive()),
-          error: (_, _) => const _Message('Couldn\'t read the lyrics file'),
-          data: (lyrics) => lyrics == null
-              ? const _Message('No lyrics for this song')
-              : _LyricsView(lyrics: lyrics),
+          error: (_, _) => const _Message('Couldn\'t load lyrics'),
+          data: (lyrics) {
+            if (lyrics != null) return _LyricsView(lyrics: lyrics);
+            // Nothing found: offer file access in case there are .lrc/.ttml files
+            return access ? _NoLyrics(songId: songId) : const _AccessCard();
+          },
         );
   }
 }
@@ -141,6 +143,43 @@ class _Message extends StatelessWidget {
           ?.copyWith(color: context.colors.textSecondary),
     ),
   );
+}
+
+class _NoLyrics extends ConsumerWidget {
+  const _NoLyrics({required this.songId});
+  final int songId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context).textTheme;
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'No lyrics for this song',
+            style: t.bodyLarge?.copyWith(color: context.colors.textSecondary),
+          ),
+          const SizedBox(height: 14),
+          GestureDetector(
+            onTap: () async {
+              // Forget the saved "nothing found" and look again
+              await ref.read(databaseProvider).forgetLyrics(songId);
+              ref.invalidate(lyricsProvider(songId));
+            },
+            child: Glass(
+              radius: 20,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+              child: Text(
+                'Search again',
+                style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _AccessCard extends ConsumerWidget {
@@ -160,13 +199,12 @@ class _AccessCard extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Show lyrics from your files',
+                'No lyrics found online',
                 style: t.titleMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
               Text(
-                'Ripple looks for .ttml and .lrc files next to your songs. '
-                'Android needs "All files access" for that.',
+                'Have .ttml or .lrc files next to your songs? Allow "All files access" so Ripple can read them.',
                 textAlign: TextAlign.center,
                 style: t.bodyMedium?.copyWith(color: c.textSecondary),
               ),
@@ -288,6 +326,16 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
                               .read(audioHandlerProvider)
                               .seek(lyrics.lines[i].time)
                         : null,
+                  ),
+
+                if (lyrics.source == 'lrclib')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 28),
+                    child: Text(
+                      'Lyrics from LRCLIB',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: context.colors.textSecondary),
+                    ),
                   ),
               ],
             ),

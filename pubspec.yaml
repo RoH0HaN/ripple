@@ -46,6 +46,7 @@ dependencies:
   flutter_svg: ^2.5.1
   path_provider: ^2.1.6
   xml: ^7.0.1
+  http: ^1.7.0
 
 dev_dependencies:
   flutter_test:

@@ -46,8 +46,25 @@ class PlaylistEntries extends Table {
   IntColumn get position => integer()();
 }
 
+/// Lyrics fetched from LRCLIB. content '' = LRCLIB had nothing.
+class LyricsCache extends Table {
+  IntColumn get songId => integer()();
+  TextColumn get content => text()();
+  DateTimeColumn get fetchedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {songId};
+}
+
 @DriftDatabase(
-  tables: [ResumePositions, KeyValues, Favourites, Playlists, PlaylistEntries],
+  tables: [
+    ResumePositions,
+    KeyValues,
+    Favourites,
+    Playlists,
+    PlaylistEntries,
+    LyricsCache,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
@@ -55,7 +72,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump this when tables change, and add a migration (we'll do one in 2.3).
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -65,6 +82,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 3) {
         await m.createTable(playlists);
         await m.createTable(playlistEntries);
+      }
+      if (from < 4) {
+        await m.createTable(lyricsCache);
       }
     },
   );
@@ -202,4 +222,21 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> removePlaylistEntry(int entryId) =>
       (delete(playlistEntries)..where((e) => e.id.equals(entryId))).go();
+
+  // ---------- Lyrics cache ----------
+
+  Future<LyricsCacheData?> cachedLyrics(int songId) => (select(
+    lyricsCache,
+  )..where((t) => t.songId.equals(songId))).getSingleOrNull();
+
+  Future<void> saveLyrics(int songId, String content) =>
+      into(lyricsCache).insertOnConflictUpdate(
+        LyricsCacheCompanion(
+          songId: Value(songId),
+          content: Value(content),
+          fetchedAt: Value(DateTime.now()),
+        ),
+      );
+  Future<void> forgetLyrics(int songId) =>
+      (delete(lyricsCache)..where((t) => t.songId.equals(songId))).go();
 }
