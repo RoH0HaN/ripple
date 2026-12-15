@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "1028006829432",
+    "project_id": "ripple-c5a9b",
+    "storage_bucket": "ripple-c5a9b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1028006829432:android:f13ac8b464ce8063bf7c8d",
+        "android_client_info": {
+          "package_name": "com.rohandebnath.ripple"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1028006829432-di06lrdv5m72vra59fn1rdcap5bksnlh.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.rohandebnath.ripple",
+            "certificate_hash": "ed65285454182298a86180e832d8f3b7f59b9cb5"
+          }
+        },
+        {
+          "client_id": "1028006829432-r13j8gbbipf7r5u6obtt118nfmmt9n3h.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAI8rX-KmP_zTwwQDHB3g6qwgLt-rk2omA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1028006829432-r13j8gbbipf7r5u6obtt118nfmmt9n3h.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
