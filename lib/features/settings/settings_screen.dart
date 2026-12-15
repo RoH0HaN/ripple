@@ -5,6 +5,7 @@ import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../library/library_providers.dart';
+import '../auth/account_card.dart';
 import 'app_settings.dart';
 import 'settings_provider.dart';
 
@@ -27,6 +28,8 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           Text('Settings', style: t.headlineLarge),
           const SizedBox(height: 10),
+          const AccountCard(),
+          const SizedBox(height: 20),
 
           // ---------- Appearance ----------
           const _SectionTitle('Appearance'),
