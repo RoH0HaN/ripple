@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    // Same id from both sides: smaller uid first
+    function pairIdOf(a, b) { return a < b ? a + '_' + b : b + '_' + a; }
+
+    // ---------- Invite codes: pairCodes/{CODE} ----------
+    match /pairCodes/{code} {
+      allow get: if signedIn();   // the other person looks a code up…
+      allow list: if false;       // …but nobody can browse all codes
+
+      allow create: if signedIn()
+        && request.resource.data.owner == me()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(['owner', 'name', 'photo', 'createdAt']);
+
+      // The owner can cancel it; the joiner deletes it in the same
+      // write that creates the pair.
+      allow delete: if signedIn() && (
+        resource.data.owner == me() ||
+        existsAfter(/databases/$(database)/documents/pairs/$(pairIdOf(resource.data.owner, me())))
+      );
+    }
+
+    // ---------- Linked couples: pairs/{uidA_uidB} ----------
+    match /pairs/{pairId} {
+      allow read, delete: if signedIn() && me() in resource.data.members;
+      allow create: if signedIn() && validNewPair(pairId);
+    }
+
+    function validNewPair(pairId) {
+      let d = request.resource.data;
+      let invite = get(/databases/$(database)/documents/pairCodes/$(d.code)).data;
+      return d.keys().hasOnly(['members', 'profiles', 'code', 'createdAt'])
+        && d.members.size() == 2
+        && me() in d.members
+        && invite.owner in d.members
+        && invite.owner != me()
+        && pairId == pairIdOf(invite.owner, me())
+        && invite.createdAt > request.time - duration.value(10, 'm')
+        && d.createdAt == request.time;
+    }
+  }
+}
