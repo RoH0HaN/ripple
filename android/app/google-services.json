@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "1028006829432-v3e1vjqh4t4i5eklo7s6p3j9h6qf9n7n.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.rohandebnath.ripple",
+            "certificate_hash": "12b11bd713899a487a1275d5796d06e9f9c845cd"
+          }
+        },
+        {
           "client_id": "1028006829432-r13j8gbbipf7r5u6obtt118nfmmt9n3h.apps.googleusercontent.com",
           "client_type": 3
         }

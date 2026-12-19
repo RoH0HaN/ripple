@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,6 +17,7 @@ class ArtworkImage extends ConsumerWidget {
     required this.size,
     this.radius = 12,
     this.large = false,
+    this.fileUri,
   });
 
   final int? songId; // null → always the default cover
@@ -23,10 +26,28 @@ class ArtworkImage extends ConsumerWidget {
   final double radius;
   final bool large; // Now Playing uses the high-resolution version
 
+  /// For songs that aren't in the library (sent by your partner):
+  /// the cover saved next to the song file.
+  final Uri? fileUri;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fallback = DefaultCover(seed: seed, size: size, radius: radius);
     final id = songId;
+    final file = fileUri;
+    if (id == null && file != null && file.isScheme('file')) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: Image.file(
+          File.fromUri(file),
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => fallback,
+        ),
+      );
+    }
     if (id == null) return fallback;
 
     final bytes =

@@ -115,6 +115,29 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     );
   }
 
+  /// Listen Together, on the partner's phone: play a song that was sent
+  /// over. It's a temporary file, so it's not saved as "last session".
+  Future<void> loadRemote({
+    required String path,
+    required String title,
+    required String artist,
+    required Duration duration,
+    Uri? artUri,
+  }) async {
+    final item = MediaItem(
+      id: Uri.file(path).toString(),
+      title: title,
+      artist: artist,
+      duration: duration,
+      artUri: artUri,
+      extras: const {'remote': true},
+    );
+    _handledItemId = item.id;
+    queue.add([item]);
+    mediaItem.add(item);
+    await player.setAudioSources([AudioSource.file(path)], initialIndex: 0);
+  }
+
   // ---------------- Remembering ----------------
 
   Future<void> _onSongChanged(int? index) async {
@@ -146,6 +169,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> _saveProgress() async {
     final item = mediaItem.value;
     if (item == null) return;
+    if (item.extras?['remote'] == true) return; // a song sent by the partner
     final position = player.position;
     await db.writeValue('last.position', '${position.inMilliseconds}');
 
@@ -246,20 +270,42 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
 
   // ---------------- Controls ----------------
 
-  @override
-  Future<void> play() => player.play();
+  /// Listen Together, on the partner's phone: when set, play / pause /
+  /// seek / next / previous go to the host phone instead of happening here
+  /// (from the app, the notification, headphones…). The host's music then
+  /// comes back in sync. Returns false when it couldn't send: act locally.
+  bool Function(String action, Duration? position)? remote;
+
+  bool _forward(String action, [Duration? position]) =>
+      remote?.call(action, position) ?? false;
 
   @override
-  Future<void> pause() => player.pause();
+  Future<void> play() async {
+    if (_forward('play')) return;
+    await player.play();
+  }
 
   @override
-  Future<void> seek(Duration position) => player.seek(position);
+  Future<void> pause() async {
+    if (_forward('pause')) return;
+    await player.pause();
+  }
 
   @override
-  Future<void> skipToNext() => player.seekToNext();
+  Future<void> seek(Duration position) async {
+    if (_forward('seek', position)) return;
+    await player.seek(position);
+  }
+
+  @override
+  Future<void> skipToNext() async {
+    if (_forward('next')) return;
+    await player.seekToNext();
+  }
 
   @override
   Future<void> skipToPrevious() async {
+    if (_forward('previous')) return;
     if (player.position > const Duration(seconds: 3)) {
       await player.seek(Duration.zero);
     } else {

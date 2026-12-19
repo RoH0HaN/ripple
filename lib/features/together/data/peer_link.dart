@@ -35,6 +35,21 @@ class PeerLink {
   final status = ValueNotifier<LinkStatus>(LinkStatus.idle);
   final rttMs = ValueNotifier<int?>(null); // round trip, phone → phone → back
 
+  /// true on the phone that started the session.
+  bool get isHost => _isHost;
+  bool _isHost = false;
+
+  /// The partner's clock minus ours, in ms (from the pings). Lets both
+  /// phones agree on "now" to within a few milliseconds.
+  int get clockOffsetMs => _clockOffset;
+  int _clockOffset = 0;
+  int _bestRtt = 1 << 30;
+  int _samples = 0;
+
+  /// Messages for the sync engine (everything except ping / pong).
+  void Function(Map<String, dynamic> message)? onJson;
+  void Function(Uint8List bytes)? onBinary;
+
   RTCPeerConnection? _pc;
   RTCDataChannel? _dc;
   final _subs = <StreamSubscription<dynamic>>[];
@@ -50,6 +65,7 @@ class PeerLink {
 
   /// Starts a session and waits for the partner to join.
   Future<void> host() async {
+    _isHost = true;
     status.value = LinkStatus.waiting;
     await _clearOldCandidates();
 
@@ -74,7 +90,10 @@ class PeerLink {
         if (answer is Map && !_remoteSet && !_closed) {
           status.value = LinkStatus.connecting;
           await pc.setRemoteDescription(
-            RTCSessionDescription(answer['sdp'] as String?, answer['type'] as String?),
+            RTCSessionDescription(
+              answer['sdp'] as String?,
+              answer['type'] as String?,
+            ),
           );
           await _remoteReady();
         }
@@ -133,7 +152,9 @@ class PeerLink {
         case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
           status.value = LinkStatus.failed;
         case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
-          if (status.value == LinkStatus.connected) status.value = LinkStatus.failed;
+          if (status.value == LinkStatus.connected) {
+            status.value = LinkStatus.failed;
+          }
         default:
           break;
       }
@@ -182,11 +203,17 @@ class PeerLink {
         _startPing();
       } else if (s == RTCDataChannelState.RTCDataChannelClosed) {
         _ping?.cancel();
-        if (status.value == LinkStatus.connected) status.value = LinkStatus.failed;
+        if (status.value == LinkStatus.connected) {
+          status.value = LinkStatus.failed;
+        }
       }
     };
     dc.onMessage = (RTCDataChannelMessage m) {
-      if (!m.isBinary) _onText(m.text);
+      if (m.isBinary) {
+        onBinary?.call(m.binary);
+      } else {
+        _onText(m.text);
+      }
     };
   }
 
@@ -198,28 +225,72 @@ class PeerLink {
     } catch (_) {
       return;
     }
-    if (decoded is! Map) return;
+    if (decoded is! Map<String, dynamic>) return;
     switch (decoded['t']) {
       case 'ping':
-        _send({'t': 'pong', 'at': decoded['at']});
+        // Answer with our own clock too, for the clock offset.
+        _send({'t': 'pong', 'at': decoded['at'], 'now': _now()});
       case 'pong':
         final at = (decoded['at'] as num?)?.toInt();
-        if (at != null) rttMs.value = DateTime.now().millisecondsSinceEpoch - at;
+        final theirs = (decoded['now'] as num?)?.toInt();
+        if (at == null) return;
+        final now = _now();
+        final rtt = now - at;
+        rttMs.value = rtt;
+        if (theirs != null) _updateOffset(rtt, theirs - (at + rtt ~/ 2));
+      default:
+        onJson?.call(decoded);
     }
   }
 
+  /// Keep the offset from the fastest round trips: the faster the trip,
+  /// the less it was delayed one way more than the other.
+  void _updateOffset(int rtt, int offset) {
+    _samples++;
+    if (rtt <= _bestRtt + 5 || _samples % 20 == 0) {
+      _bestRtt = rtt < _bestRtt ? rtt : _bestRtt;
+      _clockOffset = _samples == 1 ? offset : (_clockOffset * 3 + offset) ~/ 4;
+    }
+  }
+
+  static int _now() => DateTime.now().millisecondsSinceEpoch;
+
+  /// The partner's clock, right now (ms since 1970).
+  int partnerNow() => _now() + _clockOffset;
+
+  bool get isOpen => _dc?.state == RTCDataChannelState.RTCDataChannelOpen;
+
   void _send(Map<String, Object?> message) {
     final dc = _dc;
-    if (dc == null || dc.state != RTCDataChannelState.RTCDataChannelOpen) return;
+    if (dc == null || dc.state != RTCDataChannelState.RTCDataChannelOpen) {
+      return;
+    }
     dc.send(RTCDataChannelMessage(jsonEncode(message)));
+  }
+
+  /// For the sync engine.
+  void sendJson(Map<String, Object?> message) => _send(message);
+
+  /// Sends a piece of a file. Waits while too much is still queued, so a
+  /// big song never floods the phone's memory.
+  Future<bool> sendBinary(Uint8List bytes) async {
+    final dc = _dc;
+    if (dc == null || !isOpen) return false;
+    while ((dc.bufferedAmount ?? 0) > 1024 * 1024) {
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+      if (!isOpen || _closed) return false;
+    }
+    await dc.send(RTCDataChannelMessage.fromBinary(bytes));
+    return true;
   }
 
   /// Measures the delay once a second (shown as "Connected · 42 ms").
   void _startPing() {
     _ping?.cancel();
+    _send({'t': 'ping', 'at': _now()});
     _ping = Timer.periodic(
       const Duration(seconds: 1),
-      (_) => _send({'t': 'ping', 'at': DateTime.now().millisecondsSinceEpoch}),
+      (_) => _send({'t': 'ping', 'at': _now()}),
     );
   }
 

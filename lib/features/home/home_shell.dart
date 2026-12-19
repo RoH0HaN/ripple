@@ -1,17 +1,21 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/notifications/invite_notifications.dart';
 import '../../core/theme/ripple_colors.dart';
+import '../../core/update/updater.dart';
 import '../../core/widgets/dialogs.dart';
+import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/surfaces.dart';
 import '../library/library_screen.dart';
 import '../player/glow_providers.dart';
 import '../player/mini_player.dart';
+import '../player/player_providers.dart';
 import '../settings/settings_screen.dart';
 import '../auth/auth_providers.dart';
 import '../together/pairing_providers.dart';
@@ -23,8 +27,8 @@ import '../together/together_screen.dart';
 class ShellMetrics {
   ShellMetrics._();
   static const tabBarHeight = 62.0;
-  static const miniPlayerHeight = 64.0;
-  static const gap = 12.0;
+  static const miniPlayerHeight = 54.0;
+  static const gap = 14.0;
 
   static double tabBarBottom(BuildContext context) =>
       MediaQuery.paddingOf(context).bottom + 12;
@@ -49,8 +53,20 @@ class HomeShell extends ConsumerStatefulWidget {
 class _HomeShellState extends ConsumerState<HomeShell> {
   int _tab = 0;
   Object? _notifiedFor; // the invite we already showed a notification for
+  bool _toldUpdate = false; // the "update available" toast, once per launch
 
-  void _select(int i) => setState(() => _tab = i);
+  /// iOS 26: scrolling down shrinks the tab bar to the selected tab's
+  /// circle (the mini-player slides in next to it); scrolling up or
+  /// tapping the circle brings it back.
+  final _minimize = GlassTabBarMinimizeController(
+    behavior: GlassBarMinimizeBehavior.onScrollDown,
+  );
+
+  void _select(int i) {
+    if (i != _tab) HapticFeedback.selectionClick();
+    setState(() => _tab = i);
+    _minimize.expand(); // you just tapped a tab: show them all
+  }
 
   @override
   void initState() {
@@ -61,6 +77,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   void dispose() {
     InviteNotifications.onAction = null;
+    _minimize.dispose();
     super.dispose();
   }
 
@@ -88,9 +105,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       final created = doc?['createdAt'];
       // An invite older than 10 minutes was abandoned (the partner left
       // without ending it), so don't ring for it.
-      final fresh = created is! Timestamp ||
-          DateTime.now().difference(created.toDate()) < const Duration(minutes: 10);
-      final invite = doc != null &&
+      final fresh =
+          created is! Timestamp ||
+          DateTime.now().difference(created.toDate()) <
+              const Duration(minutes: 10);
+      final invite =
+          doc != null &&
           fresh &&
           doc['offer'] != null &&
           doc['answer'] == null &&
@@ -106,18 +126,39 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       // Already joining from this phone? No invite needed.
       if (ref.read(togetherProvider) != null) return;
 
-      final key = doc['createdAt'] ?? doc['offer']; // one notification per session
+      final key =
+          doc['createdAt'] ?? doc['offer']; // one notification per session
       if (key == _notifiedFor) return;
       _notifiedFor = key;
-      final name = ref.read(pairingProvider).value?.partner.name.split(' ').first ?? 'Your partner';
+      final name =
+          ref.read(pairingProvider).value?.partner.name.split(' ').first ??
+          'Your partner';
       InviteNotifications.showInvite(name);
+    });
+  }
+
+  /// Checks GitHub for a newer Ripple when the app opens.
+  void _watchUpdates() {
+    ref.listen(updateCheckProvider, (_, next) {
+      final update = next.value;
+      if (update == null || _toldUpdate || !mounted) return;
+      _toldUpdate = true;
+      showToast(
+        context,
+        'Ripple ${update.version} is available. Update in Settings.',
+        icon: RippleIcons.refresh,
+      );
     });
   }
 
   @override
   Widget build(BuildContext context) {
     _watchInvites();
+    _watchUpdates();
     final topInset = MediaQuery.paddingOf(context).top;
+    final hasSong = ref.watch(
+      currentItemProvider.select((s) => s.value != null),
+    );
     return Scaffold(
       body: Consumer(
         // Only this small part rebuilds when the glows change.
@@ -128,13 +169,20 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             // IndexedStack keeps every tab alive, so scroll position
             // and search text survive switching tabs.
             Positioned.fill(
-              child: IndexedStack(
-                index: _tab,
-                children: [
-                  LibraryScreen(onOpenTogether: () => _select(1)),
-                  const TogetherScreen(asTab: true),
-                  const SettingsScreen(),
-                ],
+              // Every tab's scrolling tells the tab bar when to shrink.
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (n) {
+                  _minimize.handleNotification(n);
+                  return false;
+                },
+                child: IndexedStack(
+                  index: _tab,
+                  children: [
+                    LibraryScreen(onOpenTogether: () => _select(1)),
+                    const TogetherScreen(asTab: true),
+                    const SettingsScreen(),
+                  ],
+                ),
               ),
             ),
             // Content slides softly under the status bar…
@@ -151,24 +199,25 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               right: 0,
               bottom: 0,
               child: EdgeFade.bottom(
-                height: ShellMetrics.miniPlayerBottom(context) +
+                height:
+                    ShellMetrics.miniPlayerBottom(context) +
                     ShellMetrics.miniPlayerHeight +
                     8,
               ),
             ),
-            Positioned(
-              left: 14,
-              right: 14,
-              bottom: ShellMetrics.miniPlayerBottom(context),
-              child: const MiniPlayer(),
-            ),
-            // The tab bar draws 20 px of empty space around its pill,
-            // so it sits 20 px lower to put the pill where the design has it.
+            // The tab bar carries the mini-player (iOS 26 "bottom accessory").
+            // It draws 20 px of empty space around its pill, so it sits
+            // 20 px lower to put the pill where the design has it.
             Positioned(
               left: 0,
               right: 0,
               bottom: ShellMetrics.tabBarBottom(context) - 20,
-              child: _TabBar(index: _tab, onSelect: _select),
+              child: _TabBar(
+                index: _tab,
+                onSelect: _select,
+                minimize: _minimize,
+                hasSong: hasSong,
+              ),
             ),
           ],
         ),
@@ -180,34 +229,68 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 /// Real liquid glass tab bar (liquid_glass_widgets): the selected pill
 /// is a lens that slides and stretches between tabs.
 class _TabBar extends StatelessWidget {
-  const _TabBar({required this.index, required this.onSelect});
+  const _TabBar({
+    required this.index,
+    required this.onSelect,
+    required this.minimize,
+    required this.hasSong,
+  });
   final int index;
   final ValueChanged<int> onSelect;
+  final GlassTabBarMinimizeController minimize;
+  final bool hasSong;
 
+  // Outline icon, and the filled one for the selected tab (like iOS).
   static const _items = [
-    (icon: RippleIcons.library, label: 'Library'),
-    (icon: RippleIcons.together, label: 'Together'),
-    (icon: RippleIcons.settings, label: 'Settings'),
+    (
+      icon: RippleIcons.library,
+      active: RippleIcons.libraryFilled,
+      label: 'Library',
+    ),
+    (
+      icon: RippleIcons.together,
+      active: RippleIcons.together,
+      label: 'Together',
+    ),
+    (
+      icon: RippleIcons.settings,
+      active: RippleIcons.settingsFilled,
+      label: 'Settings',
+    ),
   ];
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final idle = c.textPrimary.withValues(alpha: 0.75);
-    return GlassTabBar.bottom(
+    return GlassTabBar.minimizable(
+      // Same iOS 27 frosted glass as the mini-player.
+      settings: frostedGlass(context, strong: true),
+      quality: GlassQuality.premium,
       selectedIndex: index,
       onTabSelected: onSelect,
+      minimizeController: minimize,
+      onMinimizedTabTap: minimize.expand,
       horizontalPadding: 50,
       barHeight: ShellMetrics.tabBarHeight,
-      iconSize: 22,
-      selectedIconColor: c.textPrimary,
+      minimizedBarHeight: 50,
+      iconSize: 23,
+      // iOS tints the selected tab with the app's accent colour.
+      selectedIconColor: c.accent,
       unselectedIconColor: idle,
-      selectedLabelColor: c.textPrimary,
+      selectedLabelColor: c.accent,
       unselectedLabelColor: idle,
+      // The mini-player rides on the tab bar: a full row above it, and
+      // a small pill beside the circle when the bar is minimized.
+      bottomAccessory: hasSong ? const MiniPlayer(accessory: true) : null,
+      bottomAccessoryHeight: hasSong ? ShellMetrics.miniPlayerHeight : null,
       tabs: [
-        // RippleIcon takes its colour and size from the tab bar (IconTheme).
         for (final item in _items)
-          GlassTab(icon: RippleIcon(item.icon), label: item.label),
+          GlassTab(
+            icon: Icon(item.icon),
+            activeIcon: Icon(item.active),
+            label: item.label,
+          ),
       ],
     );
   }

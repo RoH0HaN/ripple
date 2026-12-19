@@ -71,6 +71,29 @@ final lyricsProvider = FutureProvider.autoDispose.family<Lyrics?, int>((
   }
 });
 
+/// Lyrics for a song your partner sent (Listen Together). It isn't in your
+/// library, so: the .ttml / .lrc that came with it, else LRCLIB by name.
+final remoteLyricsProvider = FutureProvider.autoDispose
+    .family<
+      Lyrics?,
+      ({String path, String title, String artist, int durationMs})
+    >((ref, song) async {
+      final local = await loadLocalLyrics(song.path);
+      if (local != null) return local;
+      try {
+        final text = await fetchFromLrclib(
+          title: song.title,
+          artist: song.artist.isEmpty ? 'Unknown artist' : song.artist,
+          album: 'Unknown album',
+          duration: Duration(milliseconds: song.durationMs),
+        );
+        return text.isEmpty ? null : parseLrc(text, source: 'lrclib');
+      } catch (e) {
+        debugPrint('Lyrics: LRCLIB lookup failed → $e');
+        return null;
+      }
+    });
+
 /// Id of the song playing right now (null if unknown).
 final currentSongIdProvider = Provider<int?>(
   (ref) => ref.watch(

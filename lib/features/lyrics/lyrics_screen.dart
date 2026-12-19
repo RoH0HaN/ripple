@@ -1,5 +1,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassProgressIndicator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/ripple_colors.dart';
@@ -35,9 +37,13 @@ class LyricsScreen extends ConsumerWidget {
             children: [
               _TopBar(item: item),
               Expanded(
-                child: id == null
-                    ? const _Message('No lyrics for this song')
-                    : _LyricsBody(key: ValueKey(id), songId: id),
+                child: id != null
+                    ? _LyricsBody(key: ValueKey(id), songId: id)
+                    // A song your partner sent: it has a file, not a library id.
+                    : item.extras?['remote'] == true &&
+                          item.id.startsWith('file:')
+                    ? _RemoteLyricsBody(key: ValueKey(item.id), item: item)
+                    : const _Message('No lyrics for this song'),
               ),
               // Design: small glass player at the bottom of the lyrics.
               const Padding(
@@ -67,6 +73,7 @@ class _TopBar extends StatelessWidget {
         children: [
           ArtworkImage(
             songId: item.extras?['songId'] as int?,
+            fileUri: item.artUri,
             seed: item.title,
             size: 48,
             radius: 12,
@@ -80,7 +87,10 @@ class _TopBar extends StatelessWidget {
                   item.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -95,18 +105,15 @@ class _TopBar extends StatelessWidget {
               ],
             ),
           ),
-          GestureDetector(
+          GlassTapButton(
             onTap: () => Navigator.of(context).pop(),
-            child: Glass(
-              liquid: true,
-              radius: 22,
-              child: SizedBox(
-                width: 44,
-                height: 44,
-                child: RippleIcon(
-                  RippleIcons.chevronDown,
-                  color: c.textPrimary,
-                ),
+            width: 44,
+            height: 44,
+            child: Center(
+              child: RippleIcon(
+                RippleIcons.chevronDown,
+                size: 22,
+                color: c.textPrimary,
               ),
             ),
           ),
@@ -130,14 +137,42 @@ class _LyricsBody extends ConsumerWidget {
         .when(
           skipLoadingOnRefresh:
               false, // ← show the spinner on "Search again" too
-          loading: () =>
-              const Center(child: CircularProgressIndicator.adaptive()),
+          loading: () => const Center(
+            child: GlassProgressIndicator.circular(size: 28, strokeWidth: 3),
+          ),
           error: (_, _) => const _Message('Couldn\'t load lyrics'),
           data: (lyrics) {
             if (lyrics != null) return _LyricsView(lyrics: lyrics);
             // Nothing found: offer file access in case there are .lrc/.ttml files
             return access ? _NoLyrics(songId: songId) : const _AccessCard();
           },
+        );
+  }
+}
+
+/// Lyrics for a shared song (Listen Together, partner's phone).
+class _RemoteLyricsBody extends ConsumerWidget {
+  const _RemoteLyricsBody({super.key, required this.item});
+  final MediaItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final song = (
+      path: Uri.parse(item.id).toFilePath(),
+      title: item.title,
+      artist: item.artist ?? '',
+      durationMs: item.duration?.inMilliseconds ?? 0,
+    );
+    return ref
+        .watch(remoteLyricsProvider(song))
+        .when(
+          loading: () => const Center(
+            child: GlassProgressIndicator.circular(size: 28, strokeWidth: 3),
+          ),
+          error: (_, _) => const _Message('Couldn\'t load lyrics'),
+          data: (lyrics) => lyrics == null
+              ? const _Message('No lyrics for this song')
+              : _LyricsView(lyrics: lyrics),
         );
   }
 }
@@ -389,7 +424,12 @@ class _LineTile extends StatelessWidget {
       letterSpacing: -0.56,
       color: c.textPrimary,
       shadows: active
-          ? [Shadow(color: c.textPrimary.withValues(alpha: 0.45), blurRadius: 24)]
+          ? [
+              Shadow(
+                color: c.textPrimary.withValues(alpha: 0.45),
+                blurRadius: 24,
+              ),
+            ]
           : null,
     );
 
@@ -422,7 +462,9 @@ class _LineTile extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 11), // 22 px between lines
+        padding: const EdgeInsets.symmetric(
+          vertical: 11,
+        ), // 22 px between lines
         child: AnimatedOpacity(
           opacity: _opacity,
           duration: const Duration(milliseconds: 300),
@@ -445,11 +487,14 @@ class _LyricsControls extends ConsumerWidget {
       playbackStateProvider.select((s) => s.value?.playing ?? false),
     );
     final pos = ref.watch(positionProvider).value ?? Duration.zero;
-    final dur = ref.watch(durationProvider).value ??
+    final dur =
+        ref.watch(durationProvider).value ??
         ref.watch(currentItemProvider).value?.duration ??
         Duration.zero;
     final total = dur.inMilliseconds;
-    final fraction = total == 0 ? 0.0 : (pos.inMilliseconds / total).clamp(0.0, 1.0);
+    final fraction = total == 0
+        ? 0.0
+        : (pos.inMilliseconds / total).clamp(0.0, 1.0);
     final time = TextStyle(
       fontSize: 12,
       color: c.textPrimary.withValues(alpha: 0.75),
@@ -466,12 +511,15 @@ class _LyricsControls extends ConsumerWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: SizedBox(
-              width: double.infinity, // full width (it was shrinking to the fill)
+              width:
+                  double.infinity, // full width (it was shrinking to the fill)
               height: 6,
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: ColoredBox(color: c.textPrimary.withValues(alpha: 0.2)),
+                    child: ColoredBox(
+                      color: c.textPrimary.withValues(alpha: 0.2),
+                    ),
                   ),
                   FractionallySizedBox(
                     alignment: Alignment.centerLeft,
@@ -486,11 +534,18 @@ class _LyricsControls extends ConsumerWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              SizedBox(width: 52, child: Text(formatDuration(pos), style: time)),
+              SizedBox(
+                width: 52,
+                child: Text(formatDuration(pos), style: time),
+              ),
               const Spacer(),
               _Tap(
                 onTap: handler.skipToPrevious,
-                child: RippleIcon(RippleIcons.previous, size: 26, color: c.textPrimary),
+                child: RippleIcon(
+                  RippleIcons.previous,
+                  size: 26,
+                  color: c.textPrimary,
+                ),
               ),
               const SizedBox(width: 18),
               GestureDetector(
@@ -510,7 +565,11 @@ class _LyricsControls extends ConsumerWidget {
               const SizedBox(width: 18),
               _Tap(
                 onTap: handler.skipToNext,
-                child: RippleIcon(RippleIcons.next, size: 26, color: c.textPrimary),
+                child: RippleIcon(
+                  RippleIcons.next,
+                  size: 26,
+                  color: c.textPrimary,
+                ),
               ),
               const Spacer(),
               SizedBox(
@@ -536,8 +595,8 @@ class _Tap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(width: 44, height: 44, child: Center(child: child)),
-      );
+    behavior: HitTestBehavior.opaque,
+    onTap: onTap,
+    child: SizedBox(width: 44, height: 44, child: Center(child: child)),
+  );
 }

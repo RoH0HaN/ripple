@@ -56,6 +56,8 @@ class RippleTheme {
         .apply(bodyColor: c.textPrimary, displayColor: c.textPrimary);
 
     return base.copyWith(
+      // iOS has no ink ripple: taps just highlight softly.
+      splashFactory: NoSplash.splashFactory,
       scaffoldBackgroundColor: c.background,
       colorScheme: ColorScheme.fromSeed(
         seedColor: c.accent,

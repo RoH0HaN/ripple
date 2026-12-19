@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassProgressIndicator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/ripple_colors.dart';
@@ -9,6 +11,7 @@ import '../../core/widgets/avatar.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
+import '../../core/widgets/pop_in.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/slide_up_route.dart';
 import '../../core/widgets/surfaces.dart';
@@ -44,8 +47,9 @@ class TogetherScreen extends ConsumerWidget {
       body = ref
           .watch(pairingProvider)
           .when(
-            loading: () =>
-                const Center(child: CircularProgressIndicator.adaptive()),
+            loading: () => const Center(
+              child: GlassProgressIndicator.circular(size: 28, strokeWidth: 3),
+            ),
             error: (e, _) {
               debugPrint('Pairing: $e');
               return const _Info(
@@ -80,20 +84,15 @@ class TogetherScreen extends ConsumerWidget {
               ),
               child: Row(
                 children: [
-                  GestureDetector(
+                  GlassTapButton(
                     onTap: () => Navigator.of(context).pop(),
-                    child: Glass(
-                      liquid: true,
-                      radius: 22,
-                      child: SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: Center(
-                          child: RippleIcon(
-                            RippleIcons.chevronDown,
-                            color: c.textPrimary,
-                          ),
-                        ),
+                    width: 44,
+                    height: 44,
+                    child: Center(
+                      child: RippleIcon(
+                        RippleIcons.chevronDown,
+                        size: 22,
+                        color: c.textPrimary,
                       ),
                     ),
                   ),
@@ -361,9 +360,9 @@ class _LinkViewState extends ConsumerState<_LinkView> {
       children: [
         const _Hero(),
         const SizedBox(height: 22),
-        _inviteCard(c),
+        PopIn(index: 1, child: _inviteCard(c)),
         const SizedBox(height: 14),
-        _joinCard(c),
+        PopIn(index: 2, child: _joinCard(c)),
         const SizedBox(height: 18),
         Text(
           'You only link once. After that, starting is one tap.',
@@ -387,7 +386,7 @@ class _LinkViewState extends ConsumerState<_LinkView> {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              const _IconTile(Icons.add_rounded),
+              const _IconTile(RippleIcons.add),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -412,9 +411,12 @@ class _LinkViewState extends ConsumerState<_LinkView> {
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: GlassProgressIndicator.circular(
+                        size: 18,
+                        strokeWidth: 2,
+                      ),
                     )
-                  : Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                  : Icon(RippleIcons.chevronRight, color: c.textSecondary),
             ],
           ),
         ),
@@ -470,7 +472,7 @@ class _LinkViewState extends ConsumerState<_LinkView> {
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.copy_rounded, size: 18),
+                        Icon(RippleIcons.copy, size: 18),
                         SizedBox(width: 8),
                         Text(
                           'Copy',
@@ -608,24 +610,13 @@ class _PairedView extends ConsumerWidget {
   ];
 
   Future<void> _unlink(BuildContext context, WidgetRef ref) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog.adaptive(
-        title: Text('Unlink from ${pairing.partner.name}?'),
-        content: const Text('You can link again any time with a new code.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Unlink'),
-          ),
-        ],
-      ),
+    final ok = await confirm(
+      context,
+      title: 'Unlink from ${pairing.partner.name}?',
+      message: 'You can link again any time with a new code.',
+      action: 'Unlink',
     );
-    if (ok != true) return;
+    if (!ok || !context.mounted) return;
     try {
       await ref.read(pairingRepositoryProvider).unpair(pairing.id);
     } catch (e) {
@@ -696,7 +687,7 @@ class _PairedView extends ConsumerWidget {
           const SizedBox(height: 14),
 
           // ---- Start / join / connected
-          _SessionCard(partnerFirst: partnerFirst),
+          PopIn(index: 1, child: _SessionCard(partnerFirst: partnerFirst)),
 
           const Spacer(),
           GestureDetector(
@@ -825,41 +816,61 @@ class _SessionCardState extends ConsumerState<_SessionCard> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final me = ref.watch(authUserProvider).value?.uid;
-    final link = ref.watch(togetherProvider);
+    final session = ref.watch(togetherProvider);
     final doc = ref.watch(sessionDocProvider).value;
     final controller = ref.read(togetherProvider.notifier);
     final name = widget.partnerFirst;
 
     // This phone is in a session: show its live state.
-    if (link != null) {
+    if (session != null) {
+      final link = session.link;
+      final sync = session.sync;
       return ListenableBuilder(
-        listenable: Listenable.merge([link.status, link.rttMs]),
+        listenable: Listenable.merge([
+          link.status,
+          link.rttMs,
+          sync.transfer,
+          sync.gapMs,
+          sync.sharedTitle,
+          sync.partnerCanControl,
+        ]),
         builder: (context, _) {
           final rtt = link.rttMs.value;
+          final progress = sync.transfer.value;
+          final gap = sync.gapMs.value;
+          final shared = sync.sharedTitle.value;
+          // What the "connected" line says, from most to least important.
+          final connectedLine = progress != null
+              ? (link.isHost
+                    ? 'Sending the song to $name · ${(progress * 100).round()}%'
+                    : 'Getting the song · ${(progress * 100).round()}%')
+              : shared != null
+              ? '♪ $shared${gap == null ? '' : ' · in sync (${gap.abs()} ms)'}'
+              : link.isHost
+              ? 'Play any song and $name will hear it too'
+              : 'Waiting for $name\'s song…';
           final (title, subtitle, icon) = switch (link.status.value) {
             LinkStatus.waiting => (
               'Waiting for $name…',
               'Ask them to open Together and tap Join',
-              Icons.hourglass_top_rounded,
+              RippleIcons.waiting,
             ),
             LinkStatus.connecting => (
               'Connecting…',
               'Finding the fastest way between your phones',
-              Icons.sync_rounded,
+              RippleIcons.syncing,
             ),
             LinkStatus.connected => (
-              'Connected with $name',
-              rtt == null
-                  ? 'Measuring the delay…'
-                  : 'Delay $rtt ms · phone to phone',
-              Icons.check_rounded,
+              'Listening with $name',
+              connectedLine + (rtt == null ? '' : '\nConnection $rtt ms'),
+              RippleIcons.listening,
             ),
             LinkStatus.failed => (
               'Couldn\'t connect',
               'One of the networks may be blocking it. Try again or try Wi-Fi.',
-              Icons.error_outline_rounded,
+              RippleIcons.error,
             ),
-            LinkStatus.idle => ('Not connected', '', Icons.link_off_rounded),
+            LinkStatus.idle => ('Not connected', '', RippleIcons.link),
           };
           return Glass(
             radius: 24,
@@ -897,6 +908,48 @@ class _SessionCardState extends ConsumerState<_SessionCard> {
                     ),
                   ],
                 ),
+                // Host: "She can control playback" (design). Partner: a note
+                // when only the host may change the music.
+                if (link.status.value == LinkStatus.connected) ...[
+                  const SizedBox(height: 12),
+                  if (link.isHost)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '$name can control playback',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        RippleSwitch(
+                          value: sync.partnerCanControl.value,
+                          onChanged: sync.setPartnerCanControl,
+                        ),
+                      ],
+                    )
+                  else
+                    Text(
+                      sync.partnerCanControl.value
+                          ? 'You can play, pause and skip too'
+                          : 'Only $name can change the music',
+                      style: TextStyle(fontSize: 13, color: c.textSecondary),
+                    ),
+                ],
+                if (progress != null) ...[
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 4,
+                      color: c.accent,
+                      backgroundColor: c.textPrimary.withValues(alpha: 0.18),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -955,9 +1008,7 @@ class _SessionCardState extends ConsumerState<_SessionCard> {
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            _IconTile(
-              partnerWaiting ? Icons.login_rounded : Icons.play_arrow_rounded,
-            ),
+            _IconTile(partnerWaiting ? RippleIcons.join : RippleIcons.play),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -986,10 +1037,13 @@ class _SessionCardState extends ConsumerState<_SessionCard> {
               const SizedBox(
                 width: 18,
                 height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
+                child: GlassProgressIndicator.circular(
+                  size: 18,
+                  strokeWidth: 2,
+                ),
               )
             else
-              Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+              Icon(RippleIcons.chevronRight, color: c.textSecondary),
           ],
         ),
       ),

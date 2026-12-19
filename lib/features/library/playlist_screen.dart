@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/app_database.dart';
@@ -17,7 +18,7 @@ class PlaylistScreen extends ConsumerWidget {
   final int playlistId;
 
   static Route<void> route(int id) =>
-      MaterialPageRoute(builder: (_) => PlaylistScreen(playlistId: id));
+      CupertinoPageRoute(builder: (_) => PlaylistScreen(playlistId: id));
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -74,6 +75,7 @@ class PlaylistScreen extends ConsumerWidget {
     final db = ref.read(databaseProvider);
     showActionSheet(
       context,
+      title: playlist.name,
       header: Text(
         playlist.name,
         style: Theme.of(context).textTheme.titleMedium,

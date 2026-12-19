@@ -1,5 +1,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassSwipeAction, GlassSwipeActions;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:ripple/core/widgets/ripple_icons.dart';
@@ -9,6 +11,7 @@ import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/slide_up_route.dart';
+import 'glow_providers.dart';
 import 'player_providers.dart';
 
 typedef _Entry = ({int index, MediaItem item});
@@ -25,6 +28,9 @@ class QueueScreen extends ConsumerStatefulWidget {
 class _QueueScreenState extends ConsumerState<QueueScreen> {
   // After a drag we show the new order immediately, until the player confirms it.
   List<_Entry>? _optimistic;
+  // Rows already being removed (a swipe can report twice: the button,
+  // then the end of the swipe-away animation).
+  final _removing = <String>{};
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +56,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
 
     return Scaffold(
       body: GlowBackground(
+        glows: ref.watch(appGlowsProvider),
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
@@ -58,18 +65,15 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
               children: [
                 Row(
                   children: [
-                    GestureDetector(
+                    GlassTapButton(
                       onTap: () => Navigator.of(context).pop(),
-                      child: Glass(
-                        liquid: true,
-                        radius: 22,
-                        child: SizedBox(
-                          width: 44,
-                          height: 44,
-                          child: RippleIcon(
-                            RippleIcons.chevronDown,
-                            color: c.textPrimary,
-                          ),
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: RippleIcon(
+                          RippleIcons.chevronDown,
+                          size: 22,
+                          color: c.textPrimary,
                         ),
                       ),
                     ),
@@ -77,7 +81,10 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                       child: Center(
                         child: Text(
                           'Up Next',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
@@ -156,12 +163,19 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                   textBaseline: TextBaseline.alphabetic,
                   children: [
                     Text('Playing next', style: t.titleMedium),
-                    const Spacer(),
-                    Text(
-                      _summary(upNext),
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: c.textPrimary.withValues(alpha: 0.7),
+                    const SizedBox(width: 12),
+                    // Flexible + ellipsis: on a narrower phone, or with
+                    // bigger text, this shrinks instead of overflowing.
+                    Expanded(
+                      child: Text(
+                        _summary(upNext),
+                        textAlign: TextAlign.right,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: c.textPrimary.withValues(alpha: 0.7),
+                        ),
                       ),
                     ),
                   ],
@@ -201,17 +215,45 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                                   final lift = Curves.easeOutCubic.transform(
                                     animation.value,
                                   );
-                                  return Transform.rotate(
-                                    angle: -0.015 * lift, // about 1 degree
-                                    child: Transform.scale(
-                                      scale: 1 + 0.03 * lift,
-                                      child: Material(
-                                        color: Colors.transparent,
-                                        child: Glass(
-                                          strong: true,
-                                          radius: 18,
-
-                                          child: child!,
+                                  // The lifted row: the same iOS frosted glass as the
+                                  // player, tilted about 1° and raised with a soft shadow.
+                                  // Pulled in 6 px at the sides so the bigger, tilted
+                                  // card stays inside the list.
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                    ),
+                                    child: Transform.rotate(
+                                      angle: -0.012 * lift,
+                                      child: Transform.scale(
+                                        scale: 1 + 0.02 * lift,
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(
+                                              18,
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black.withValues(
+                                                  alpha: 0.28 * lift,
+                                                ),
+                                                blurRadius: 24,
+                                                offset: Offset(0, 10 * lift),
+                                              ),
+                                            ],
+                                          ),
+                                          child: Material(
+                                            color: Colors.transparent,
+                                            child: Glass(
+                                              liquid: true,
+                                              radius: 18,
+                                              // The glass may draw a little outside its
+                                              // box, so the tilted corners aren't cut.
+                                              clipExpansion:
+                                                  const EdgeInsets.all(12),
+                                              child: child!,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -249,6 +291,9 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                                 handler.play();
                               },
                               onRemove: () {
+                                if (!_removing.add('${e.index}-${e.item.id}')) {
+                                  return;
+                                }
                                 // Take it off screen right away (a swiped-away
                                 // row must leave the list in the same frame).
                                 setState(() {
@@ -260,6 +305,10 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                                   }
                                 });
                                 handler.removeFromQueue(e.index);
+                                Future.delayed(
+                                  const Duration(seconds: 2),
+                                  _removing.clear,
+                                );
                               },
                             );
                           },
@@ -283,7 +332,9 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
     }
     if (total == Duration.zero) return songs;
     final mins = total.inMinutes;
-    final length = mins >= 60 ? '${mins ~/ 60} hr ${mins % 60} min' : '$mins min';
+    final length = mins >= 60
+        ? '${mins ~/ 60} hr ${mins % 60} min'
+        : '$mins min';
     return '$songs · $length';
   }
 
@@ -318,19 +369,20 @@ class _QueueRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Dismissible(
-      key: ValueKey('dismiss-${item.id}-$listIndex'),
-      direction: DismissDirection.endToStart,
-      onDismissed: (_) => onRemove(),
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 18),
-        decoration: BoxDecoration(
-          color: c.danger.withValues(alpha: 0.18),
-          borderRadius: BorderRadius.circular(18),
+    // iOS swipe actions: swipe left to reveal a glass "Remove" button;
+    // swipe all the way and the row slides off and folds away.
+    return GlassSwipeActions(
+      trailingActions: [
+        GlassSwipeAction(
+          icon: const Icon(RippleIcons.delete),
+          label: const Text('Remove'),
+          isDestructive: true,
+          // Tapped button: let the row close first, then remove it.
+          onTap: () =>
+              Future.delayed(const Duration(milliseconds: 350), onRemove),
         ),
-        child: RippleIcon(RippleIcons.delete, size: 20, color: c.danger),
-      ),
+      ],
+      onDismissed: onRemove, // full swipe: after the fold-away animation
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 3), // 6 px between rows
         child: InkWell(
@@ -358,7 +410,10 @@ class _QueueRow extends StatelessWidget {
                           item.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         const SizedBox(height: 2),
                         Text(

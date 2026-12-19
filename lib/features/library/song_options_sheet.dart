@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassModalSheet, GlassSheetDetent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/app_database.dart';
@@ -30,19 +33,31 @@ SheetAction sheetAction(
   bool destructive = false,
 }) => (icon: icon, label: label, onTap: onTap, destructive: destructive);
 
-/// A glass sheet that slides up with a list of actions.
-/// The sheet closes first, THEN the chosen action runs, so actions can safely
-/// open dialogs, other sheets or screens.
+/// iOS 26 sheet (the library's GlassModalSheet, like the Mail "New
+/// Message" sheet): a short liquid glass card that rises from the bottom,
+/// exactly as tall as its content. Swipe it down or tap outside to close.
+/// With [from] (a button's rect) it grows out of that button instead.
+/// The sheet closes first, THEN the chosen action runs, so actions can
+/// safely open dialogs, other sheets or screens.
 Future<void> showActionSheet(
   BuildContext context, {
   Widget? header,
+  String? title,
+  String? message,
+  Rect? from,
   required List<SheetAction> actions,
 }) async {
-  final chosen = await showModalBottomSheet<SheetAction>(
+  HapticFeedback.mediumImpact();
+  final chosen = await GlassModalSheet.show<SheetAction>(
     context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
-    builder: (_) => _ActionSheet(header: header, actions: actions),
+    useRootNavigator: true,
+    detents: const {GlassSheetDetent.fitted},
+    morphFromRect: from,
+    settings: frostedGlass(context, strong: true),
+    builder: (sheet) => _ActionSheet(
+      header: header ?? (title == null ? null : _TitleHeader(title, message)),
+      actions: actions,
+    ),
   );
   chosen?.onTap();
 }
@@ -54,6 +69,7 @@ Future<void> showSongOptions(
   WidgetRef ref,
   Song song, {
   List<SheetAction> extra = const [],
+  Rect? from,
 }) {
   final handler = ref.read(audioHandlerProvider);
   final db = ref.read(databaseProvider);
@@ -74,6 +90,10 @@ Future<void> showSongOptions(
   return showActionSheet(
     context,
     header: _SongHeader(song: song),
+    title: song.title,
+    message: '${song.artist} · ${formatDuration(song.duration)}',
+    from:
+        from, // the ••• button grows the sheet; a long-pressed row slides it up
     actions: [
       sheetAction(RippleIcons.upNext, 'Play next', () {
         handler.playNext(song);
@@ -133,6 +153,7 @@ Future<void> showAddToPlaylist(BuildContext context, WidgetRef ref, Song song) {
   final playlists = ref.read(playlistsProvider).value ?? const <Playlist>[];
   return showActionSheet(
     context,
+    title: 'Add to playlist',
     header: Text(
       'Add to playlist',
       style: Theme.of(context).textTheme.titleMedium,
@@ -215,6 +236,37 @@ class _SongHeader extends StatelessWidget {
   }
 }
 
+class _TitleHeader extends StatelessWidget {
+  const _TitleHeader(this.title, this.message);
+  final String title;
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: t.titleMedium,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (message != null)
+          Text(
+            message!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.bodyMedium?.copyWith(color: context.colors.textSecondary),
+          ),
+      ],
+    );
+  }
+}
+
+/// What's inside the sheet: a header, then the actions as an iOS grouped
+/// list (one rounded block, thin lines between rows).
 class _ActionSheet extends StatelessWidget {
   const _ActionSheet({this.header, required this.actions});
   final Widget? header;
@@ -224,83 +276,114 @@ class _ActionSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = Theme.of(context).textTheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final group = dark ? const Color(0x14FFFFFF) : const Color(0x80FFFFFF);
+    final line = c.textPrimary.withValues(alpha: 0.08);
     return Padding(
+      // Top: room for the sheet's drag handle.
       padding: EdgeInsets.fromLTRB(
-        10,
-        0,
-        10,
-        MediaQuery.paddingOf(context).bottom + 10,
+        16,
+        26,
+        16,
+        MediaQuery.paddingOf(context).bottom + 14,
       ),
-      child: Glass(
-        strong: true,
-        radius: 34,
-        padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 5,
-              decoration: BoxDecoration(
-                color: c.textSecondary.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(3),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (header != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+              child: header!,
+            ),
+          Flexible(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: ColoredBox(
+                color: group,
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < actions.length; i++) ...[
+                        if (i > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 54),
+                            child: Container(height: 0.6, color: line),
+                          ),
+                        _ActionRow(
+                          action: actions[i],
+                          onTap: () => Navigator.pop(context, actions[i]),
+                          textStyle: t.bodyLarge,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
-            if (header != null) ...[
-              const SizedBox(height: 12),
-              header!,
-              const SizedBox(height: 10),
-              Divider(height: 1, color: c.divider),
-            ],
-            const SizedBox(height: 4),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    for (final a in actions)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: () => Navigator.pop(context, a),
-                        child: SizedBox(
-                          height: 50,
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: c.divider,
-                                  borderRadius: BorderRadius.circular(11),
-                                ),
-                                alignment: Alignment.center,
-                                child: RippleIcon(
-                                  a.icon,
-                                  size: 19,
-                                  color: a.destructive
-                                      ? c.danger
-                                      : c.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Text(
-                                  a.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: t.bodyLarge?.copyWith(
-                                    fontSize: 16,
-                                    color: a.destructive
-                                        ? c.danger
-                                        : c.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionRow extends StatefulWidget {
+  const _ActionRow({
+    required this.action,
+    required this.onTap,
+    required this.textStyle,
+  });
+  final SheetAction action;
+  final VoidCallback onTap;
+  final TextStyle? textStyle;
+
+  @override
+  State<_ActionRow> createState() => _ActionRowState();
+}
+
+class _ActionRowState extends State<_ActionRow> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final a = widget.action;
+    final color = a.destructive ? c.danger : c.textPrimary;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) => setState(() => _down = false),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        widget.onTap();
+      },
+      // iOS rows just light up while pressed.
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        color: _down
+            ? c.textPrimary.withValues(alpha: 0.08)
+            : Colors.transparent,
+        height: 52,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 24,
+              child: Icon(
+                a.icon,
+                size: 21,
+                color: a.destructive ? c.danger : c.accent,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                a.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: widget.textStyle?.copyWith(fontSize: 16, color: color),
               ),
             ),
           ],

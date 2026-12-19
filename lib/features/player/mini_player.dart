@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassTabBarAccessoryPlacement, GlassTabBarAccessoryPlacementScope;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/ripple_colors.dart';
@@ -9,9 +12,14 @@ import '../../core/widgets/surfaces.dart';
 import 'now_playing_screen.dart';
 import 'player_providers.dart';
 
-/// Floating glass pill (design: 64 high, round cover, title, play/pause).
+/// Floating glass pill: cover, title, play/pause.
+///
+/// With [accessory] it lives on the tab bar (iOS 26 style): a full row
+/// above the bar, and a compact pill next to the tab circle when the bar
+/// shrinks on scroll. It animates between the two by itself.
 class MiniPlayer extends ConsumerWidget {
-  const MiniPlayer({super.key});
+  const MiniPlayer({super.key, this.accessory = false});
+  final bool accessory;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -23,26 +31,64 @@ class MiniPlayer extends ConsumerWidget {
     final playing = ref.watch(
       playbackStateProvider.select((s) => s.value?.playing ?? false),
     );
+    // Beside the minimized tab bar there's only room for the essentials.
+    final inline =
+        accessory &&
+        GlassTabBarAccessoryPlacementScope.of(context) ==
+            GlassTabBarAccessoryPlacement.inline;
+    final height = accessory ? 54.0 : 64.0;
+    final art = inline ? 32.0 : (accessory ? 38.0 : 44.0);
 
-    return GestureDetector(
-      // opaque: the whole pill opens Now Playing, gaps included.
-      behavior: HitTestBehavior.opaque,
-      onTap: () => Navigator.of(context).push(NowPlayingScreen.route()),
-      child: Glass(
+    Widget control(IconData icon, VoidCallback onTap, {double size = 22}) =>
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onTap();
+          },
+          child: SizedBox(
+            width: 40,
+            height: 44,
+            child: Center(
+              // The icon pops when it changes (play ⇄ pause).
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                transitionBuilder: (child, a) => ScaleTransition(
+                  scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack),
+                  child: child,
+                ),
+                child: Icon(
+                  icon,
+                  key: ValueKey(icon),
+                  size: size,
+                  color: c.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    // Frosted glass pill that squishes under your finger, then opens
+    // Now Playing. The buttons inside just play/pause or skip.
+    return LayoutBuilder(
+      builder: (context, box) => GlassTapButton(
         strong: true,
-        radius: 32,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        child: SizedBox(
-          height: 62, // 64 minus the 1px border, top and bottom
+        radius: height / 2,
+        width: box.maxWidth,
+        height: height,
+        onTap: () => Navigator.of(context).push(NowPlayingScreen.route()),
+        child: Padding(
+          padding: EdgeInsets.only(left: inline ? 8 : 9, right: 6),
           child: Row(
             children: [
               ArtworkImage(
                 songId: item.extras?['songId'] as int?,
+                fileUri: item.artUri,
                 seed: item.title,
-                size: 44,
-                radius: 22,
+                size: art,
+                radius: art / 2,
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: inline ? 8 : 11),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -52,36 +98,32 @@ class MiniPlayer extends ConsumerWidget {
                       item.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      item.artist ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
-                        color: c.textPrimary.withValues(alpha: 0.72),
+                        fontSize: inline ? 13 : 15,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
+                    if (!inline) ...[
+                      const SizedBox(height: 1),
+                      Text(
+                        item.artist ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: c.textPrimary.withValues(alpha: 0.72),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: playing ? handler.pause : handler.play,
-                child: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: Center(
-                    child: RippleIcon(
-                      playing ? RippleIcons.pause : RippleIcons.play,
-                      size: 24,
-                      color: c.textPrimary,
-                    ),
-                  ),
-                ),
+              control(
+                playing ? RippleIcons.pause : RippleIcons.play,
+                playing ? handler.pause : handler.play,
+                size: inline ? 20 : 24,
               ),
+              if (!inline) control(RippleIcons.next, handler.skipToNext),
             ],
           ),
         ),

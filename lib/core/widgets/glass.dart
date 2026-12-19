@@ -16,6 +16,7 @@ class Glass extends StatelessWidget {
     this.padding = EdgeInsets.zero,
     this.strong = false,
     this.liquid = false,
+    this.clipExpansion = EdgeInsets.zero,
   });
 
   final Widget child;
@@ -29,6 +30,10 @@ class Glass extends StatelessWidget {
   /// always liquid. Cards inside scrolling lists stay on the cheaper blur,
   /// as the package itself recommends.
   final bool liquid;
+
+  /// Liquid glass only: room to draw outside its own box. A tilted
+  /// (rotated) card needs this, or its corners get cut off.
+  final EdgeInsets clipExpansion;
 
   // CSS blur(28px) ≈ Flutter sigma 14 (Flutter's sigma is about half).
   static final ImageFilter _filter = ImageFilter.compose(
@@ -49,19 +54,12 @@ class Glass extends StatelessWidget {
       return Listener(
         behavior: HitTestBehavior.opaque,
         child: GlassContainer(
-        useOwnLayer: true,
-        quality: GlassQuality.premium,
-        shape: LiquidRoundedSuperellipse(borderRadius: radius),
-        padding: padding,
-        settings: LiquidGlassSettings(
-          // A light tint so text stays readable on busy album art.
-          glassColor: isDark
-              ? (strong ? const Color(0x47201A33) : const Color(0x2E201A33))
-              : (strong ? const Color(0x8CFFFFFF) : const Color(0x66FFFFFF)),
-            thickness: 18,
-            blur: strong ? 8 : 6,
-            saturation: 1.6,
-          ),
+          useOwnLayer: true,
+          quality: GlassQuality.premium,
+          shape: LiquidRoundedSuperellipse(borderRadius: radius),
+          padding: padding,
+          clipExpansion: clipExpansion,
+          settings: frostedGlass(context, strong: strong),
           child: child,
         ),
       );
@@ -130,5 +128,61 @@ class Glass extends StatelessWidget {
       1,
       0,
     ];
+  }
+}
+
+/// iOS 27 FROSTED glass (the package's own calibrated preset, with a bit
+/// more frost): a soft milky blur with a bright rim, instead of clear glass.
+/// [strong] = floating bars (mini-player, tab bar): a little more frost.
+LiquidGlassSettings frostedGlass(BuildContext context, {bool strong = false}) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final base = isDark
+      ? LiquidGlassSettings.ios27Dark
+      : LiquidGlassSettings.ios27Light;
+  return base.copyWith(
+    frost: strong ? 14 : 11,
+    frostOpacity: isDark ? 0.8 : 0.7,
+  );
+}
+
+/// A frosted glass button that reacts to your finger like iOS:
+/// it squishes and stretches while pressed, glows where you touch,
+/// and springs back when you let go.
+class GlassTapButton extends StatelessWidget {
+  const GlassTapButton({
+    super.key,
+    required this.child,
+    required this.onTap,
+    required this.width,
+    required this.height,
+    this.radius,
+    this.strong = false,
+    this.semanticLabel = '',
+  });
+
+  final Widget child;
+  final VoidCallback onTap;
+  final double width;
+  final double height;
+
+  /// null = round / oval.
+  final double? radius;
+  final bool strong;
+  final String semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = radius;
+    return GlassButton.custom(
+      onTap: onTap,
+      label: semanticLabel,
+      width: width,
+      height: height,
+      shape: r == null ? null : LiquidRoundedSuperellipse(borderRadius: r),
+      useOwnLayer: true,
+      quality: GlassQuality.premium,
+      settings: frostedGlass(context, strong: strong),
+      child: child,
+    );
   }
 }

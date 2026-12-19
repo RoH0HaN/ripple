@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../theme/ripple_colors.dart';
@@ -109,7 +110,11 @@ class PrimaryButton extends StatelessWidget {
             ? SizedBox(
                 width: 20,
                 height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2.2, color: fg),
+                child: GlassProgressIndicator.circular(
+                  size: 18,
+                  strokeWidth: 2.2,
+                  color: fg,
+                ),
               )
             : Row(
                 mainAxisSize: MainAxisSize.min,
@@ -211,17 +216,17 @@ class SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.fromLTRB(6, top, 0, 10),
-        child: Text(
-          text.toUpperCase(),
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.8,
-            color: context.colors.textPrimary.withValues(alpha: 0.7),
-          ),
-        ),
-      );
+    padding: EdgeInsets.fromLTRB(6, top, 0, 10),
+    child: Text(
+      text.toUpperCase(),
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.8,
+        color: context.colors.textPrimary.withValues(alpha: 0.7),
+      ),
+    ),
+  );
 }
 
 /// iOS 27 style switch from liquid_glass_widgets: a glass lens lifts out
@@ -233,11 +238,11 @@ class RippleSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GlassSwitch(
-        value: value,
-        onChanged: onChanged,
-        activeColor: context.colors.accent,
-        inactiveColor: switchOff(context),
-      );
+    value: value,
+    onChanged: onChanged,
+    activeColor: context.colors.accent,
+    inactiveColor: switchOff(context),
+  );
 }
 
 /// System / Light / Dark: liquid glass segmented control (the selected
@@ -282,7 +287,7 @@ class Segmented<T> extends StatelessWidget {
 }
 
 /// Filter chip from the Library design: 36 high, white when selected.
-class FilterChipPill extends StatelessWidget {
+class FilterChipPill extends StatefulWidget {
   const FilterChipPill({
     super.key,
     required this.label,
@@ -294,28 +299,52 @@ class FilterChipPill extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<FilterChipPill> createState() => _FilterChipPillState();
+}
+
+/// Light chip (no live glass: a row of glass layers lags while it
+/// scrolls). It springs down under your finger and bounces back.
+class _FilterChipPillState extends State<FilterChipPill> {
+  bool _down = false;
+
+  @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final selected = widget.selected;
     return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? c.solid : chipIdle(context),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: _isDark(context) ? const Color(0x1AFFFFFF) : const Color(0xD9FFFFFF),
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) => setState(() => _down = false),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        widget.onTap();
+      },
+      child: AnimatedScale(
+        scale: _down ? 0.92 : 1,
+        duration: Duration(milliseconds: _down ? 90 : 380),
+        curve: _down ? Curves.easeOut : Curves.elasticOut,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 15),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? c.solid : chipIdle(context),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: _isDark(context)
+                  ? const Color(0x1AFFFFFF)
+                  : const Color(0xD9FFFFFF),
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: selected ? c.onSolid : c.textPrimary,
+          child: Text(
+            widget.label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: selected ? c.onSolid : c.textPrimary,
+            ),
           ),
         ),
       ),
@@ -327,11 +356,11 @@ class FilterChipPill extends StatelessWidget {
 /// floating player / tab bar (bottom). Ignores touches.
 class EdgeFade extends StatelessWidget {
   const EdgeFade.top({super.key, required this.height})
-      : top = true,
-        solidUntil = 0.45;
+    : top = true,
+      solidUntil = 0.45;
   const EdgeFade.bottom({super.key, required this.height})
-      : top = false,
-        solidUntil = 0.6;
+    : top = false,
+      solidUntil = 0.6;
 
   final bool top;
   final double height;
@@ -348,7 +377,10 @@ class EdgeFade extends StatelessWidget {
             gradient: LinearGradient(
               begin: top ? Alignment.bottomCenter : Alignment.topCenter,
               end: top ? Alignment.topCenter : Alignment.bottomCenter,
-              colors: [bg.withValues(alpha: 0), bg.withValues(alpha: top ? 0.94 : 0.9)],
+              colors: [
+                bg.withValues(alpha: 0),
+                bg.withValues(alpha: top ? 0.94 : 0.9),
+              ],
               stops: [0, solidUntil],
             ),
           ),

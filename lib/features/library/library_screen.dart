@@ -1,6 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassProgressIndicator, GlassSearchBar;
 
+import '../../core/widgets/dialogs.dart';
 import '../../core/database/app_database.dart';
 import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/ripple_icons.dart';
@@ -32,7 +36,9 @@ class LibraryScreen extends ConsumerWidget {
     return songs.when(
       // skipLoadingOnRefresh (default) keeps the list on screen during a rescan,
       // so the scroll position is never thrown away.
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const Center(
+        child: GlassProgressIndicator.circular(size: 28, strokeWidth: 3),
+      ),
       error: (e, _) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -89,7 +95,8 @@ class _Header extends ConsumerWidget {
     };
 
     final unit = switch (tab) {
-      LibraryTab.songs || LibraryTab.favourites => count == 1 ? 'song' : 'songs',
+      LibraryTab.songs ||
+      LibraryTab.favourites => count == 1 ? 'song' : 'songs',
       LibraryTab.playlists => count == 1 ? 'playlist' : 'playlists',
       LibraryTab.albums => count == 1 ? 'album' : 'albums',
       LibraryTab.artists => count == 1 ? 'artist' : 'artists',
@@ -104,21 +111,15 @@ class _Header extends ConsumerWidget {
         Row(
           children: [
             Expanded(child: Text('Library', style: t.headlineLarge)),
-            GestureDetector(
-              onTap: onOpenTogether,
-              child: Glass(
-                liquid: true,
-                radius: 22,
-                child: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: Center(
-                    child: RippleIcon(
-                      RippleIcons.together,
-                      size: 22,
-                      color: c.textPrimary,
-                    ),
-                  ),
+            GlassTapButton(
+              onTap: onOpenTogether ?? () {},
+              width: 44,
+              height: 44,
+              child: Center(
+                child: RippleIcon(
+                  RippleIcons.together,
+                  size: 22,
+                  color: c.textPrimary,
                 ),
               ),
             ),
@@ -126,11 +127,12 @@ class _Header extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
         const _SearchField(),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         SizedBox(
-          height: 36,
+          height: 40, // a little room for the press bounce
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
             itemCount: LibraryTab.values.length,
             separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (_, i) {
@@ -201,53 +203,22 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = Theme.of(context).textTheme;
-    return Glass(
-      radius: 22,
-      child: SizedBox(
-        height: 42, // 44 minus the 1px border, top and bottom
-        child: Row(
-          children: [
-            const SizedBox(width: 16),
-            RippleIcon(
-              RippleIcons.search,
-              size: 18,
-              color: c.textPrimary.withValues(alpha: 0.75),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                controller: _controller,
-                onChanged: _set,
-                style: t.bodyLarge,
-                cursorColor: c.accent,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  border: InputBorder.none,
-                  hintText: 'Songs, artists, folders',
-                  hintStyle: t.bodyLarge?.copyWith(
-                    color: c.textPrimary.withValues(alpha: 0.6),
-                  ),
-                ),
-              ),
-            ),
-            if (_controller.text.isNotEmpty)
-              IconButton(
-                icon: RippleIcon(
-                  RippleIcons.close,
-                  size: 18,
-                  color: c.textSecondary,
-                ),
-                onPressed: () {
-                  _controller.clear();
-                  _set('');
-                },
-              )
-            else
-              const SizedBox(width: 16),
-          ],
-        ),
+    // iOS search field in liquid glass: clear (x) button, and a Cancel
+    // button that slides in while you type.
+    return GlassSearchBar(
+      controller: _controller,
+      onChanged: _set,
+      showsCancelButton: true,
+      placeholder: 'Songs, artists, folders',
+      height: 44,
+      useOwnLayer: true,
+      settings: frostedGlass(context),
+      textStyle: t.bodyLarge,
+      placeholderStyle: t.bodyLarge?.copyWith(
+        color: c.textPrimary.withValues(alpha: 0.6),
       ),
+      searchIconColor: c.textPrimary.withValues(alpha: 0.75),
+      cancelButtonColor: c.accent,
     );
   }
 }
@@ -334,7 +305,11 @@ class _ContinueCard extends ConsumerWidget {
                 radius: 22,
                 width: 44,
                 height: 44,
-                child: RippleIcon(RippleIcons.play, size: 18, color: c.textPrimary),
+                child: RippleIcon(
+                  RippleIcons.play,
+                  size: 18,
+                  color: c.textPrimary,
+                ),
               ),
             ],
           ),
@@ -658,7 +633,12 @@ class SongTile extends ConsumerWidget {
 
     return InkWell(
       onTap: onTap,
-      onLongPress: onLongPress,
+      onLongPress: onLongPress == null
+          ? null
+          : () {
+              rememberPressed(context); // the menu grows out of this row
+              onLongPress!();
+            },
       borderRadius: BorderRadius.circular(14),
       child: SizedBox(
         height: number == null ? 60 : 54,

@@ -60,7 +60,7 @@ class AppSettings {
         AccentChoice.lavender,
       ),
       hideShortAudio: await db.readValue('settings.hideShort') != 'false',
-            followArt: await db.readValue('settings.followArt') != 'false',
+      followArt: await db.readValue('settings.followArt') != 'false',
     );
   }
 }

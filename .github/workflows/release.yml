@@ -1,0 +1,81 @@
+# Push a tag like v1.0.1 and GitHub builds a signed APK and publishes it
+# as a release. Ripple's in-app updater reads the newest release.
+name: Release APK
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write # to create the release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history, for the "what's new" notes
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: any
+          cache: true
+
+      # v1.2.3 → version name 1.2.3, version code 10203 (always grows)
+      - name: Version from tag
+        id: v
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          IFS=. read -r MA MI PA <<< "$VERSION"
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$((MA * 10000 + MI * 100 + PA))" >> "$GITHUB_OUTPUT"
+
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Add the KEYSTORE_BASE64 secret first"; exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=upload-keystore.jks"
+          } > android/key.properties
+
+      - run: flutter pub get
+
+      - name: Build APK
+        run: >
+          flutter build apk --release
+          --target-platform android-arm64
+          --build-name ${{ steps.v.outputs.name }}
+          --build-number ${{ steps.v.outputs.code }}
+
+      # "What's new": the commit messages since the previous tag.
+      - name: Release notes
+        run: |
+          PREV=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          if [ -n "$PREV" ]; then RANGE="$PREV..$GITHUB_REF_NAME"; else RANGE="$GITHUB_REF_NAME"; fi
+          git log --no-merges --pretty='- %s' $RANGE > notes.md
+          cat notes.md
+
+      - name: Name the APK
+        run: mv build/app/outputs/flutter-apk/app-release.apk ripple-${{ steps.v.outputs.name }}.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Ripple ${{ steps.v.outputs.name }}
+          body_path: notes.md
+          files: ripple-${{ steps.v.outputs.name }}.apk

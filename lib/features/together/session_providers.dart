@@ -2,7 +2,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_providers.dart';
+import '../library/library_providers.dart';
+import '../player/player_providers.dart';
 import 'data/peer_link.dart';
+import 'data/sync_engine.dart';
 import 'pairing_providers.dart';
 
 /// The shared session document for our pair, live.
@@ -17,55 +20,76 @@ final sessionDocProvider = StreamProvider<Map<String, dynamic>?>((ref) {
       .map((s) => s.data());
 });
 
-/// This phone's connection to the partner (null = not connected).
-/// Not autoDispose: the connection stays up while you browse the app.
-final togetherProvider = NotifierProvider<TogetherController, PeerLink?>(
+/// A running Listen Together session on this phone:
+/// the connection + the engine that shares and syncs the music.
+class TogetherSession {
+  TogetherSession(this.link, this.sync);
+  final PeerLink link;
+  final SyncEngine sync;
+
+  Future<void> close({bool endSession = false}) async {
+    await sync.dispose();
+    await link.close(endSession: endSession);
+  }
+}
+
+/// This phone's session (null = not in one).
+/// Not autoDispose: it stays up while you browse the app.
+final togetherProvider = NotifierProvider<TogetherController, TogetherSession?>(
   TogetherController.new,
 );
 
-class TogetherController extends Notifier<PeerLink?> {
+class TogetherController extends Notifier<TogetherSession?> {
   @override
-  PeerLink? build() {
+  TogetherSession? build() {
     ref.onDispose(() => state?.close());
     return null;
   }
 
-  PeerLink? _newLink() {
+  Future<TogetherSession?> _newSession() async {
     final pairing = ref.read(pairingProvider).value;
     final user = ref.read(authUserProvider).value;
     if (pairing == null || user == null) return null;
-    return PeerLink(
+    final link = PeerLink(
       db: FirebaseFirestore.instance,
       pairId: pairing.id,
       myUid: user.uid,
     );
+    final sync = SyncEngine(
+      link: link,
+      handler: ref.read(audioHandlerProvider),
+      // Read fresh each time, so a rescan is picked up.
+      songById: (id) => ref.read(songsByIdProvider)[id],
+    );
+    return TogetherSession(link, sync);
   }
 
   /// Start a session and wait for the partner.
-  Future<void> start() async {
-    await state?.close();
-    final link = _newLink();
-    if (link == null) return;
-    state = link;
-    try {
-      await link.host();
-    } catch (_) {
-      await link.close();
-      state = null;
-      rethrow;
-    }
-  }
+  Future<void> start() => _open(host: true);
 
   /// Join the session the partner started.
-  Future<void> join() async {
+  Future<void> join() => _open(host: false);
+
+  Future<void> _open({required bool host}) async {
     await state?.close();
-    final link = _newLink();
-    if (link == null) return;
-    state = link;
+    state = null;
+    final session = await _newSession();
+    if (session == null) return;
+    state = session;
     try {
-      await link.join();
+      if (host) {
+        // host() marks this phone as the host; then the engine starts and
+        // sends the current song as soon as the partner connects.
+        await session.link.host();
+        await session.sync.start();
+      } else {
+        // The engine listens first, so not a single piece of the song
+        // arriving right after connecting is missed.
+        await session.sync.start();
+        await session.link.join();
+      }
     } catch (_) {
-      await link.close();
+      await session.close();
       state = null;
       rethrow;
     }
@@ -73,8 +97,8 @@ class TogetherController extends Notifier<PeerLink?> {
 
   /// Leave and end the session for both phones.
   Future<void> leave() async {
-    final link = state;
+    final session = state;
     state = null;
-    await link?.close(endSession: true);
+    await session?.close(endSession: true);
   }
 }
