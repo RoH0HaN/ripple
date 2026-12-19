@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'app.dart';
+import 'core/notifications/invite_notifications.dart';
 import 'core/database/app_database.dart';
 import 'core/database/database_provider.dart';
 import 'features/player/audio_handler.dart';
@@ -19,6 +20,7 @@ Future<void> main() async {
   // Liquid glass: shaders load when first used (it skips the eager
   // pre-warm on Android on purpose, so start-up isn't slowed down).
   await LiquidGlassWidgets.initialize();
+  await InviteNotifications.init();
 
   final db = AppDatabase();
   final settings = await AppSettings.load(db);

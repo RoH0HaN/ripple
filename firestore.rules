@@ -43,5 +43,18 @@ service cloud.firestore {
         && invite.createdAt > request.time - duration.value(10, 'm')
         && d.createdAt == request.time;
     }
+
+    // ---------- Listen Together sessions: sessions/{pairId} ----------
+    // Only the two people in this pair may read or write it.
+    match /sessions/{pairId} {
+      function member() {
+        return signedIn() && me() in
+          get(/databases/$(database)/documents/pairs/$(pairId)).data.members;
+      }
+      allow read, write: if member();
+      match /{sub}/{doc} {
+        allow read, write: if member();
+      }
+    }
   }
 }

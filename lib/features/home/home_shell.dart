@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../core/notifications/invite_notifications.dart';
 import '../../core/theme/ripple_colors.dart';
+import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/surfaces.dart';
@@ -10,6 +13,9 @@ import '../library/library_screen.dart';
 import '../player/glow_providers.dart';
 import '../player/mini_player.dart';
 import '../settings/settings_screen.dart';
+import '../auth/auth_providers.dart';
+import '../together/pairing_providers.dart';
+import '../together/session_providers.dart';
 import '../together/together_screen.dart';
 
 /// Where the floating bars sit, measured from the bottom of the screen.
@@ -33,20 +39,84 @@ class ShellMetrics {
 
 /// The main screen: three tabs (Library, Together, Settings),
 /// the floating mini-player and the glass tab bar.
-class HomeShell extends StatefulWidget {
+class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
 
   @override
-  State<HomeShell> createState() => _HomeShellState();
+  ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends ConsumerState<HomeShell> {
   int _tab = 0;
+  Object? _notifiedFor; // the invite we already showed a notification for
 
   void _select(int i) => setState(() => _tab = i);
 
   @override
+  void initState() {
+    super.initState();
+    InviteNotifications.onAction = _onInviteAction;
+  }
+
+  @override
+  void dispose() {
+    InviteNotifications.onAction = null;
+    super.dispose();
+  }
+
+  /// A button on the invite notification was tapped.
+  Future<void> _onInviteAction(String action) async {
+    if (action == InviteNotifications.decline || !mounted) return;
+    // Back to the home screen (close Now Playing etc.) on the Together tab.
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _select(1);
+    if (action != InviteNotifications.join) return;
+    try {
+      await ref.read(togetherProvider.notifier).join();
+    } catch (e) {
+      debugPrint('Together: $e');
+      if (mounted) showToast(context, 'Couldn\'t join. Check your internet.');
+    }
+  }
+
+  /// Watches the shared session: when the partner starts one, show the
+  /// invite notification; when it's answered or ended, remove it.
+  void _watchInvites() {
+    ref.listen(sessionDocProvider, (_, next) {
+      final doc = next.value;
+      final me = ref.read(authUserProvider).value?.uid;
+      final created = doc?['createdAt'];
+      // An invite older than 10 minutes was abandoned (the partner left
+      // without ending it), so don't ring for it.
+      final fresh = created is! Timestamp ||
+          DateTime.now().difference(created.toDate()) < const Duration(minutes: 10);
+      final invite = doc != null &&
+          fresh &&
+          doc['offer'] != null &&
+          doc['answer'] == null &&
+          doc['host'] != me;
+
+      if (!invite) {
+        if (_notifiedFor != null) {
+          _notifiedFor = null;
+          InviteNotifications.clear();
+        }
+        return;
+      }
+      // Already joining from this phone? No invite needed.
+      if (ref.read(togetherProvider) != null) return;
+
+      final key = doc['createdAt'] ?? doc['offer']; // one notification per session
+      if (key == _notifiedFor) return;
+      _notifiedFor = key;
+      final name = ref.read(pairingProvider).value?.partner.name.split(' ').first ?? 'Your partner';
+      InviteNotifications.showInvite(name);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    _watchInvites();
     final topInset = MediaQuery.paddingOf(context).top;
     return Scaffold(
       body: Consumer(

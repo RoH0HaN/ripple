@@ -16,7 +16,9 @@ import '../auth/auth_providers.dart';
 import '../home/home_shell.dart';
 import '../player/glow_providers.dart';
 import 'data/pairing_repository.dart';
+import 'data/peer_link.dart';
 import 'pairing_providers.dart';
+import 'session_providers.dart';
 
 class TogetherScreen extends ConsumerWidget {
   const TogetherScreen({super.key, this.asTab = false});
@@ -628,14 +630,14 @@ class _PairedView extends ConsumerWidget {
       await ref.read(pairingRepositoryProvider).unpair(pairing.id);
     } catch (e) {
       debugPrint('Pairing: $e');
-      if (context.mounted)
+      if (context.mounted) {
         showToast(context, 'Couldn\'t unlink. Check your internet.');
+      }
     }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.colors;
     final me = ref.watch(authUserProvider).value;
     final since = pairing.since;
     final partnerFirst = pairing.partner.name.split(' ').first;
@@ -693,42 +695,8 @@ class _PairedView extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
 
-          // ---- Where "start a session" will go (Milestone 5)
-          Opacity(
-            opacity: 0.6,
-            child: Glass(
-              radius: 24,
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  const _IconTile(Icons.play_arrow_rounded),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Start listening together',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Coming in the next update',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: c.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          // ---- Start / join / connected
+          _SessionCard(partnerFirst: partnerFirst),
 
           const Spacer(),
           GestureDetector(
@@ -822,6 +790,208 @@ class _StatusPill extends StatelessWidget {
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The Listen Together session: start, join, or see the live connection.
+class _SessionCard extends ConsumerStatefulWidget {
+  const _SessionCard({required this.partnerFirst});
+  final String partnerFirst;
+
+  @override
+  ConsumerState<_SessionCard> createState() => _SessionCardState();
+}
+
+class _SessionCardState extends ConsumerState<_SessionCard> {
+  bool _busy = false;
+
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() => _busy = true);
+    try {
+      await action();
+    } catch (e) {
+      debugPrint('Together: $e');
+      if (mounted) {
+        showToast(context, 'Couldn\'t connect. Check your internet.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final me = ref.watch(authUserProvider).value?.uid;
+    final link = ref.watch(togetherProvider);
+    final doc = ref.watch(sessionDocProvider).value;
+    final controller = ref.read(togetherProvider.notifier);
+    final name = widget.partnerFirst;
+
+    // This phone is in a session: show its live state.
+    if (link != null) {
+      return ListenableBuilder(
+        listenable: Listenable.merge([link.status, link.rttMs]),
+        builder: (context, _) {
+          final rtt = link.rttMs.value;
+          final (title, subtitle, icon) = switch (link.status.value) {
+            LinkStatus.waiting => (
+              'Waiting for $name…',
+              'Ask them to open Together and tap Join',
+              Icons.hourglass_top_rounded,
+            ),
+            LinkStatus.connecting => (
+              'Connecting…',
+              'Finding the fastest way between your phones',
+              Icons.sync_rounded,
+            ),
+            LinkStatus.connected => (
+              'Connected with $name',
+              rtt == null
+                  ? 'Measuring the delay…'
+                  : 'Delay $rtt ms · phone to phone',
+              Icons.check_rounded,
+            ),
+            LinkStatus.failed => (
+              'Couldn\'t connect',
+              'One of the networks may be blocking it. Try again or try Wi-Fi.',
+              Icons.error_outline_rounded,
+            ),
+            LinkStatus.idle => ('Not connected', '', Icons.link_off_rounded),
+          };
+          return Glass(
+            radius: 24,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    _IconTile(icon),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (subtitle.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              subtitle,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: c.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    if (link.status.value == LinkStatus.failed) ...[
+                      Expanded(
+                        child: PrimaryButton(
+                          label: 'Try again',
+                          height: 44,
+                          radius: 22,
+                          busy: _busy,
+                          onTap: () => _run(controller.start),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _run(controller.leave),
+                        child: Inset(
+                          tone: InsetTone.danger,
+                          radius: 22,
+                          height: 44,
+                          child: Text(
+                            'Leave',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: dangerText(context),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+
+    // The partner started one and is waiting: offer to join.
+    final partnerWaiting =
+        doc != null &&
+        doc['host'] != me &&
+        doc['answer'] == null &&
+        doc['offer'] != null;
+
+    return GestureDetector(
+      onTap: _busy
+          ? null
+          : () => _run(partnerWaiting ? controller.join : controller.start),
+      child: Glass(
+        radius: 24,
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            _IconTile(
+              partnerWaiting ? Icons.login_rounded : Icons.play_arrow_rounded,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    partnerWaiting
+                        ? '$name is waiting for you'
+                        : 'Start listening together',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    partnerWaiting
+                        ? 'Tap to join'
+                        : 'Connect your phone with $name\'s',
+                    style: TextStyle(fontSize: 13, color: c.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            if (_busy)
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+          ],
+        ),
       ),
     );
   }
