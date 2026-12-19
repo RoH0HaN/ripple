@@ -65,10 +65,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                 // Design: one glass card, two rows (music files · notifications).
                 Glass(
                   radius: 24,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 6,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   child: Column(
                     children: [
                       _PermissionRow(
@@ -78,10 +75,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                             ? 'Turn on "Music and audio" for Ripple in Settings'
                             : 'To find the songs on this phone',
                       ),
-                      Container(
-                        height: 1,
-                        color: c.textPrimary.withValues(alpha: 0.12),
-                      ),
+                      Container(height: 1, color: c.textPrimary.withValues(alpha: 0.12)),
                       const _PermissionRow(
                         icon: RippleIcons.bell,
                         title: 'Notifications',
@@ -156,10 +150,7 @@ class _PermissionRow extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 2),
                 Text(

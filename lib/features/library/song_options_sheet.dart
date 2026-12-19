@@ -92,8 +92,7 @@ Future<void> showSongOptions(
     header: _SongHeader(song: song),
     title: song.title,
     message: '${song.artist} · ${formatDuration(song.duration)}',
-    from:
-        from, // the ••• button grows the sheet; a long-pressed row slides it up
+    from: from, // the ••• button grows the sheet; a long-pressed row slides it up
     actions: [
       sheetAction(RippleIcons.upNext, 'Play next', () {
         handler.playNext(song);
@@ -247,12 +246,7 @@ class _TitleHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: t.titleMedium,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        Text(title, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
         if (message != null)
           Text(
             message!,
@@ -362,20 +356,14 @@ class _ActionRowState extends State<_ActionRow> {
       // iOS rows just light up while pressed.
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
-        color: _down
-            ? c.textPrimary.withValues(alpha: 0.08)
-            : Colors.transparent,
+        color: _down ? c.textPrimary.withValues(alpha: 0.08) : Colors.transparent,
         height: 52,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(
           children: [
             SizedBox(
               width: 24,
-              child: Icon(
-                a.icon,
-                size: 21,
-                color: a.destructive ? c.danger : c.accent,
-              ),
+              child: Icon(a.icon, size: 21, color: a.destructive ? c.danger : c.accent),
             ),
             const SizedBox(width: 14),
             Expanded(

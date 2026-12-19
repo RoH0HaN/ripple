@@ -73,5 +73,6 @@ class RippleIcon extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => Icon(icon, size: size, color: color);
+  Widget build(BuildContext context) =>
+      Icon(icon, size: size, color: color);
 }

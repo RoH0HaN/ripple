@@ -136,9 +136,7 @@ class Glass extends StatelessWidget {
 /// [strong] = floating bars (mini-player, tab bar): a little more frost.
 LiquidGlassSettings frostedGlass(BuildContext context, {bool strong = false}) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
-  final base = isDark
-      ? LiquidGlassSettings.ios27Dark
-      : LiquidGlassSettings.ios27Light;
+  final base = isDark ? LiquidGlassSettings.ios27Dark : LiquidGlassSettings.ios27Light;
   return base.copyWith(
     frost: strong ? 14 : 11,
     frostOpacity: isDark ? 0.8 : 0.7,

@@ -69,22 +69,17 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                       onTap: () => Navigator.of(context).pop(),
                       width: 44,
                       height: 44,
-                      child: Center(
-                        child: RippleIcon(
-                          RippleIcons.chevronDown,
-                          size: 22,
-                          color: c.textPrimary,
-                        ),
-                      ),
+                      child: Center(child: RippleIcon(
+                            RippleIcons.chevronDown,
+ size: 22,
+                            color: c.textPrimary,
+                          )),
                     ),
                     const Expanded(
                       child: Center(
                         child: Text(
                           'Up Next',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                         ),
                       ),
                     ),
@@ -220,42 +215,35 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                                   // Pulled in 6 px at the sides so the bigger, tilted
                                   // card stays inside the list.
                                   return Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                    ),
+                                    padding: const EdgeInsets.symmetric(horizontal: 6),
                                     child: Transform.rotate(
-                                      angle: -0.012 * lift,
-                                      child: Transform.scale(
-                                        scale: 1 + 0.02 * lift,
-                                        child: DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(
-                                              18,
+                                    angle: -0.012 * lift,
+                                    child: Transform.scale(
+                                      scale: 1 + 0.02 * lift,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(18),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: Colors.black.withValues(alpha: 0.28 * lift),
+                                              blurRadius: 24,
+                                              offset: Offset(0, 10 * lift),
                                             ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: Colors.black.withValues(
-                                                  alpha: 0.28 * lift,
-                                                ),
-                                                blurRadius: 24,
-                                                offset: Offset(0, 10 * lift),
-                                              ),
-                                            ],
-                                          ),
-                                          child: Material(
-                                            color: Colors.transparent,
-                                            child: Glass(
-                                              liquid: true,
-                                              radius: 18,
-                                              // The glass may draw a little outside its
-                                              // box, so the tilted corners aren't cut.
-                                              clipExpansion:
-                                                  const EdgeInsets.all(12),
-                                              child: child!,
-                                            ),
+                                          ],
+                                        ),
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          child: Glass(
+                                            liquid: true,
+                                            radius: 18,
+                                            // The glass may draw a little outside its
+                                            // box, so the tilted corners aren't cut.
+                                            clipExpansion: const EdgeInsets.all(12),
+                                            child: child!,
                                           ),
                                         ),
                                       ),
+                                    ),
                                     ),
                                   );
                                 },
@@ -291,9 +279,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                                 handler.play();
                               },
                               onRemove: () {
-                                if (!_removing.add('${e.index}-${e.item.id}')) {
-                                  return;
-                                }
+                                if (!_removing.add('${e.index}-${e.item.id}')) return;
                                 // Take it off screen right away (a swiped-away
                                 // row must leave the list in the same frame).
                                 setState(() {
@@ -332,9 +318,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
     }
     if (total == Duration.zero) return songs;
     final mins = total.inMinutes;
-    final length = mins >= 60
-        ? '${mins ~/ 60} hr ${mins % 60} min'
-        : '$mins min';
+    final length = mins >= 60 ? '${mins ~/ 60} hr ${mins % 60} min' : '$mins min';
     return '$songs · $length';
   }
 
@@ -378,8 +362,7 @@ class _QueueRow extends StatelessWidget {
           label: const Text('Remove'),
           isDestructive: true,
           // Tapped button: let the row close first, then remove it.
-          onTap: () =>
-              Future.delayed(const Duration(milliseconds: 350), onRemove),
+          onTap: () => Future.delayed(const Duration(milliseconds: 350), onRemove),
         ),
       ],
       onDismissed: onRemove, // full swipe: after the fold-away animation
@@ -410,10 +393,7 @@ class _QueueRow extends StatelessWidget {
                           item.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                         ),
                         const SizedBox(height: 2),
                         Text(

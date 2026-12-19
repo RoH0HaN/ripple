@@ -1,22 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import 'ice_servers.dart';
+
 /// Where a Listen Together connection is.
 enum LinkStatus { idle, waiting, connecting, connected, failed }
-
-/// Free STUN servers: each phone asks them "what's my public address?",
-/// then the two phones try to talk to each other directly.
-/// (A TURN relay for strict mobile networks comes in a later step.)
-const Map<String, dynamic> _iceServers = {
-  'iceServers': [
-    {'urls': 'stun:stun.cloudflare.com:3478'},
-    {'urls': 'stun:stun.l.google.com:19302'},
-  ],
-};
 
 /// A direct phone-to-phone connection (WebRTC data channel).
 ///
@@ -90,10 +83,7 @@ class PeerLink {
         if (answer is Map && !_remoteSet && !_closed) {
           status.value = LinkStatus.connecting;
           await pc.setRemoteDescription(
-            RTCSessionDescription(
-              answer['sdp'] as String?,
-              answer['type'] as String?,
-            ),
+            RTCSessionDescription(answer['sdp'] as String?, answer['type'] as String?),
           );
           await _remoteReady();
         }
@@ -131,7 +121,8 @@ class PeerLink {
   // ------------------------------------------------------------ shared
 
   Future<RTCPeerConnection> _createPc({required bool isHost}) async {
-    final pc = await createPeerConnection(_iceServers);
+    // STUN + the TURN relay (for networks that block direct connections).
+    final pc = await createPeerConnection(await iceConfiguration());
     _pc = pc;
     final mine = _doc.collection(isHost ? 'hostCandidates' : 'guestCandidates');
 
@@ -152,9 +143,7 @@ class PeerLink {
         case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
           status.value = LinkStatus.failed;
         case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
-          if (status.value == LinkStatus.connected) {
-            status.value = LinkStatus.failed;
-          }
+          if (status.value == LinkStatus.connected) status.value = LinkStatus.failed;
         default:
           break;
       }
@@ -203,9 +192,7 @@ class PeerLink {
         _startPing();
       } else if (s == RTCDataChannelState.RTCDataChannelClosed) {
         _ping?.cancel();
-        if (status.value == LinkStatus.connected) {
-          status.value = LinkStatus.failed;
-        }
+        if (status.value == LinkStatus.connected) status.value = LinkStatus.failed;
       }
     };
     dc.onMessage = (RTCDataChannelMessage m) {
@@ -262,9 +249,7 @@ class PeerLink {
 
   void _send(Map<String, Object?> message) {
     final dc = _dc;
-    if (dc == null || dc.state != RTCDataChannelState.RTCDataChannelOpen) {
-      return;
-    }
+    if (dc == null || dc.state != RTCDataChannelState.RTCDataChannelOpen) return;
     dc.send(RTCDataChannelMessage(jsonEncode(message)));
   }
 

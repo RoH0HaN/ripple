@@ -105,12 +105,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       final created = doc?['createdAt'];
       // An invite older than 10 minutes was abandoned (the partner left
       // without ending it), so don't ring for it.
-      final fresh =
-          created is! Timestamp ||
-          DateTime.now().difference(created.toDate()) <
-              const Duration(minutes: 10);
-      final invite =
-          doc != null &&
+      final fresh = created is! Timestamp ||
+          DateTime.now().difference(created.toDate()) < const Duration(minutes: 10);
+      final invite = doc != null &&
           fresh &&
           doc['offer'] != null &&
           doc['answer'] == null &&
@@ -126,13 +123,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       // Already joining from this phone? No invite needed.
       if (ref.read(togetherProvider) != null) return;
 
-      final key =
-          doc['createdAt'] ?? doc['offer']; // one notification per session
+      final key = doc['createdAt'] ?? doc['offer']; // one notification per session
       if (key == _notifiedFor) return;
       _notifiedFor = key;
-      final name =
-          ref.read(pairingProvider).value?.partner.name.split(' ').first ??
-          'Your partner';
+      final name = ref.read(pairingProvider).value?.partner.name.split(' ').first ?? 'Your partner';
       InviteNotifications.showInvite(name);
     });
   }
@@ -176,13 +170,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   return false;
                 },
                 child: IndexedStack(
-                  index: _tab,
-                  children: [
-                    LibraryScreen(onOpenTogether: () => _select(1)),
-                    const TogetherScreen(asTab: true),
-                    const SettingsScreen(),
-                  ],
-                ),
+                index: _tab,
+                children: [
+                  LibraryScreen(onOpenTogether: () => _select(1)),
+                  const TogetherScreen(asTab: true),
+                  const SettingsScreen(),
+                ],
+              ),
               ),
             ),
             // Content slides softly under the status bar…
@@ -199,8 +193,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               right: 0,
               bottom: 0,
               child: EdgeFade.bottom(
-                height:
-                    ShellMetrics.miniPlayerBottom(context) +
+                height: ShellMetrics.miniPlayerBottom(context) +
                     ShellMetrics.miniPlayerHeight +
                     8,
               ),
@@ -242,21 +235,9 @@ class _TabBar extends StatelessWidget {
 
   // Outline icon, and the filled one for the selected tab (like iOS).
   static const _items = [
-    (
-      icon: RippleIcons.library,
-      active: RippleIcons.libraryFilled,
-      label: 'Library',
-    ),
-    (
-      icon: RippleIcons.together,
-      active: RippleIcons.together,
-      label: 'Together',
-    ),
-    (
-      icon: RippleIcons.settings,
-      active: RippleIcons.settingsFilled,
-      label: 'Settings',
-    ),
+    (icon: RippleIcons.library, active: RippleIcons.libraryFilled, label: 'Library'),
+    (icon: RippleIcons.together, active: RippleIcons.together, label: 'Together'),
+    (icon: RippleIcons.settings, active: RippleIcons.settingsFilled, label: 'Settings'),
   ];
 
   @override

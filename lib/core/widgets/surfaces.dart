@@ -110,11 +110,7 @@ class PrimaryButton extends StatelessWidget {
             ? SizedBox(
                 width: 20,
                 height: 20,
-                child: GlassProgressIndicator.circular(
-                  size: 18,
-                  strokeWidth: 2.2,
-                  color: fg,
-                ),
+                child: GlassProgressIndicator.circular(size: 18, strokeWidth: 2.2, color: fg),
               )
             : Row(
                 mainAxisSize: MainAxisSize.min,
@@ -216,17 +212,17 @@ class SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(6, top, 0, 10),
-    child: Text(
-      text.toUpperCase(),
-      style: TextStyle(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.8,
-        color: context.colors.textPrimary.withValues(alpha: 0.7),
-      ),
-    ),
-  );
+        padding: EdgeInsets.fromLTRB(6, top, 0, 10),
+        child: Text(
+          text.toUpperCase(),
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.8,
+            color: context.colors.textPrimary.withValues(alpha: 0.7),
+          ),
+        ),
+      );
 }
 
 /// iOS 27 style switch from liquid_glass_widgets: a glass lens lifts out
@@ -238,11 +234,11 @@ class RippleSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GlassSwitch(
-    value: value,
-    onChanged: onChanged,
-    activeColor: context.colors.accent,
-    inactiveColor: switchOff(context),
-  );
+        value: value,
+        onChanged: onChanged,
+        activeColor: context.colors.accent,
+        inactiveColor: switchOff(context),
+      );
 }
 
 /// System / Light / Dark: liquid glass segmented control (the selected
@@ -356,11 +352,11 @@ class _FilterChipPillState extends State<FilterChipPill> {
 /// floating player / tab bar (bottom). Ignores touches.
 class EdgeFade extends StatelessWidget {
   const EdgeFade.top({super.key, required this.height})
-    : top = true,
-      solidUntil = 0.45;
+      : top = true,
+        solidUntil = 0.45;
   const EdgeFade.bottom({super.key, required this.height})
-    : top = false,
-      solidUntil = 0.6;
+      : top = false,
+        solidUntil = 0.6;
 
   final bool top;
   final double height;
@@ -377,10 +373,7 @@ class EdgeFade extends StatelessWidget {
             gradient: LinearGradient(
               begin: top ? Alignment.bottomCenter : Alignment.topCenter,
               end: top ? Alignment.topCenter : Alignment.bottomCenter,
-              colors: [
-                bg.withValues(alpha: 0),
-                bg.withValues(alpha: top ? 0.94 : 0.9),
-              ],
+              colors: [bg.withValues(alpha: 0), bg.withValues(alpha: top ? 0.94 : 0.9)],
               stops: [0, solidUntil],
             ),
           ),

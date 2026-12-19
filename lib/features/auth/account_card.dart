@@ -1,7 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassProgressIndicator;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassProgressIndicator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/widgets/ripple_icons.dart';
@@ -219,10 +218,7 @@ class _SignedIn extends ConsumerWidget {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: GlassProgressIndicator.circular(
-                      size: 18,
-                      strokeWidth: 2,
-                    ),
+                    child: GlassProgressIndicator.circular(size: 18, strokeWidth: 2),
                   )
                 : Text(
                     'Sign out',

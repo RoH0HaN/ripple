@@ -28,8 +28,7 @@ class AppUpdate {
   final int sizeBytes;
   final String notes; // release notes (markdown from GitHub)
 
-  String get sizeLabel =>
-      '${(sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  String get sizeLabel => '${(sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
 /// This app's version, e.g. "1.0.0".
@@ -58,11 +57,8 @@ final updateCheckProvider = FutureProvider<AppUpdate?>((ref) async {
   );
   if (!isNewer(version, than: current)) return null;
 
-  final assets = (json['assets'] as List? ?? const [])
-      .cast<Map<String, dynamic>>();
-  final apk = assets
-      .where((a) => (a['name'] as String).endsWith('.apk'))
-      .firstOrNull;
+  final assets = (json['assets'] as List? ?? const []).cast<Map<String, dynamic>>();
+  final apk = assets.where((a) => (a['name'] as String).endsWith('.apk')).firstOrNull;
   if (apk == null) return null; // release still building / no APK attached
   return AppUpdate(
     version: version,
@@ -123,25 +119,28 @@ class Updater extends Notifier<UpdateProgress> {
             update.apkUrl,
             destinationFilename: 'ripple-${update.version}.apk',
           )
-          .listen((e) {
-            switch (e.status) {
-              case OtaStatus.DOWNLOADING:
-                final pct = double.tryParse(e.value ?? '') ?? 0;
-                state = UpdateProgress(
-                  UpdatePhase.downloading,
-                  fraction: (pct / 100).clamp(0, 1),
-                );
-              case OtaStatus.INSTALLING:
-              case OtaStatus.INSTALLATION_DONE:
-                state = const UpdateProgress(UpdatePhase.installing);
-              case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
-                _fail('Allow Ripple to install apps, then try again.');
-              case OtaStatus.DOWNLOAD_ERROR:
-                _fail('Download failed. Check your internet.');
-              default:
-                _fail('Couldn\'t install the update (${e.status.name}).');
-            }
-          }, onError: (Object e) => _fail('Couldn\'t install the update.'));
+          .listen(
+            (e) {
+              switch (e.status) {
+                case OtaStatus.DOWNLOADING:
+                  final pct = double.tryParse(e.value ?? '') ?? 0;
+                  state = UpdateProgress(
+                    UpdatePhase.downloading,
+                    fraction: (pct / 100).clamp(0, 1),
+                  );
+                case OtaStatus.INSTALLING:
+                case OtaStatus.INSTALLATION_DONE:
+                  state = const UpdateProgress(UpdatePhase.installing);
+                case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
+                  _fail('Allow Ripple to install apps, then try again.');
+                case OtaStatus.DOWNLOAD_ERROR:
+                  _fail('Download failed. Check your internet.');
+                default:
+                  _fail('Couldn\'t install the update (${e.status.name}).');
+              }
+            },
+            onError: (Object e) => _fail('Couldn\'t install the update.'),
+          );
     } catch (e) {
       _fail('Couldn\'t install the update.');
     }

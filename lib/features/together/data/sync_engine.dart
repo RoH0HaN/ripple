@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
@@ -99,13 +100,8 @@ class SyncEngine {
     // BehaviorSubject: fires right away with the current song too.
     _subs.add(handler.mediaItem.listen(_hostSongChanged));
     _subs.add(handler.player.playingStream.listen((_) => _sendState()));
-    _subs.add(
-      handler.player.positionDiscontinuityStream.listen((_) => _sendState()),
-    );
-    _heartbeat = Timer.periodic(
-      const Duration(seconds: 2),
-      (_) => _sendState(),
-    );
+    _subs.add(handler.player.positionDiscontinuityStream.listen((_) => _sendState()));
+    _heartbeat = Timer.periodic(const Duration(seconds: 2), (_) => _sendState());
     link.status.addListener(_onStatus);
   }
 
@@ -135,9 +131,7 @@ class SyncEngine {
       final size = await file.length();
       final art = await ArtworkSource.load(song.id, 512);
       final dot = song.path.lastIndexOf('.');
-      final ext = dot < 0
-          ? 'audio'
-          : song.path.substring(dot + 1).toLowerCase();
+      final ext = dot < 0 ? 'audio' : song.path.substring(dot + 1).toLowerCase();
       final lyrics = await _readLyricsFile(song.path);
 
       link.sendJson({
@@ -180,9 +174,7 @@ class SyncEngine {
   /// The .ttml (preferred) or .lrc next to the song, if it's small.
   /// Needs "All files access"; without it this just finds nothing and her
   /// phone looks the song up on LRCLIB instead.
-  static Future<({String text, String ext})?> _readLyricsFile(
-    String songPath,
-  ) async {
+  static Future<({String text, String ext})?> _readLyricsFile(String songPath) async {
     final base = songPath.replaceAll(RegExp(r'\.[^./]+$'), '');
     for (final ext in const ['ttml', 'lrc']) {
       try {
@@ -372,8 +364,7 @@ class SyncEngine {
     }
 
     // Right after a seek the position reading is unreliable: skip it.
-    if (DateTime.now().difference(_lastFix) <
-        const Duration(milliseconds: 1500)) {
+    if (DateTime.now().difference(_lastFix) < const Duration(milliseconds: 1500)) {
       return;
     }
 

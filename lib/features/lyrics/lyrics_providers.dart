@@ -74,10 +74,10 @@ final lyricsProvider = FutureProvider.autoDispose.family<Lyrics?, int>((
 /// Lyrics for a song your partner sent (Listen Together). It isn't in your
 /// library, so: the .ttml / .lrc that came with it, else LRCLIB by name.
 final remoteLyricsProvider = FutureProvider.autoDispose
-    .family<
-      Lyrics?,
-      ({String path, String title, String artist, int durationMs})
-    >((ref, song) async {
+    .family<Lyrics?, ({String path, String title, String artist, int durationMs})>((
+      ref,
+      song,
+    ) async {
       final local = await loadLocalLyrics(song.path);
       if (local != null) return local;
       try {

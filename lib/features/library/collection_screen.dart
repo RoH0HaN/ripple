@@ -74,139 +74,132 @@ class CollectionScreen extends ConsumerWidget {
     return Scaffold(
       body: GlowBackground(
         glows: ref.watch(
-          coverGlowsProvider((
-            id: coverSongId ?? (songs.isEmpty ? null : songs.first.id),
-            title: title,
-          )),
+          coverGlowsProvider((id: coverSongId ?? (songs.isEmpty ? null : songs.first.id), title: title)),
         ),
         child: WithMiniPlayer(
           // No SafeArea: the page scrolls under the status bar and fades there.
           child: CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(20, top + 8, 20, 12),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          GlassTapButton(
-                            onTap: () => Navigator.of(context).pop(),
-                            width: 44,
-                            height: 44,
-                            child: Center(
-                              child: RippleIcon(
-                                RippleIcons.back,
-                                size: 20,
-                                color: c.textPrimary,
-                              ),
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(20, top + 8, 20, 12),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            GlassTapButton(
+                              onTap: () => Navigator.of(context).pop(),
+                              width: 44,
+                              height: 44,
+                              child: Center(child: RippleIcon(
+                                      RippleIcons.back,
+                                      size: 20,
+                                      color: c.textPrimary,
+                                    )),
                             ),
-                          ),
-                          const Spacer(),
-                          ?topAction,
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(
-                            round ? cover / 2 : 28,
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x80000000),
-                              blurRadius: 50,
-                              offset: Offset(0, 26),
-                            ),
+                            const Spacer(),
+                            ?topAction,
                           ],
                         ),
-                        child: ArtworkImage(
+                        const SizedBox(height: 14),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(round ? cover / 2 : 28),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x80000000),
+                                blurRadius: 50,
+                                offset: Offset(0, 26),
+                              ),
+                            ],
+                          ),
+                          child: ArtworkImage(
                           songId: coverSongId,
                           seed: title,
                           size: cover,
                           radius: round ? cover / 2 : 28,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Text(
-                        title,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.headlineSmall,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: c.textPrimary.withValues(alpha: 0.7),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _Pill(
-                              icon: RippleIcons.play,
-                              label: 'Play',
-                              solid: true,
-                              onTap: () => handler.playSongs(songs, 0),
-                            ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _Pill(
-                              icon: RippleIcons.shuffle,
-                              label: 'Shuffle',
-                              onTap: () => handler.playShuffled(songs),
-                            ),
+                        ),
+                        const SizedBox(height: 20),
+                        Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.headlineSmall,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          subtitle,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: c.textPrimary.withValues(alpha: 0.7),
                           ),
-                        ],
-                      ),
-                    ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _Pill(
+                                icon: RippleIcons.play,
+                                label: 'Play',
+                                solid: true,
+                                onTap: () => handler.playSongs(songs, 0),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _Pill(
+                                icon: RippleIcons.shuffle,
+                                label: 'Shuffle',
+                                onTap: () => handler.playShuffled(songs),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  4,
-                  20,
-                  MediaQuery.paddingOf(context).bottom + 120,
-                ),
-                sliver: SliverList.builder(
-                  itemCount: songs.length,
-                  itemBuilder: (context, i) {
-                    final tile = SongTile(
-                      song: songs[i],
-                      number: numbered ? i + 1 : null,
-                      onTap: () => handler.playSongs(songs, i),
-                      onLongPress: () => showSongOptions(
-                        context,
-                        ref,
-                        songs[i],
-                        extra: extraActions?.call(i) ?? const [],
-                      ),
-                    );
-                    if (!numbered) return tile;
-                    // Album rows have a thin line between them (design).
-                    return DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: c.textPrimary.withValues(alpha: 0.08),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    4,
+                    20,
+                    MediaQuery.paddingOf(context).bottom + 120,
+                  ),
+                  sliver: SliverList.builder(
+                    itemCount: songs.length,
+                    itemBuilder: (context, i) {
+                      final tile = SongTile(
+                        song: songs[i],
+                        number: numbered ? i + 1 : null,
+                        onTap: () => handler.playSongs(songs, i),
+                        onLongPress: () => showSongOptions(
+                          context,
+                          ref,
+                          songs[i],
+                          extra: extraActions?.call(i) ?? const [],
+                        ),
+                      );
+                      if (!numbered) return tile;
+                      // Album rows have a thin line between them (design).
+                      return DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              color: c.textPrimary.withValues(alpha: 0.08),
+                            ),
                           ),
                         ),
-                      ),
-                      child: tile,
-                    );
-                  },
+                        child: tile,
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
         ),
       ),
     );

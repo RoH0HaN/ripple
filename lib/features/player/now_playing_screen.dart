@@ -46,10 +46,7 @@ class NowPlayingScreen extends ConsumerWidget {
     final repeat = state?.repeatMode ?? AudioServiceRepeatMode.none;
     final size = MediaQuery.sizeOf(context);
     // 320 on a normal phone; smaller on short screens so everything fits.
-    final coverSize = math.min(
-      math.min(size.width - 48, 320.0),
-      size.height * 0.4,
-    );
+    final coverSize = math.min(math.min(size.width - 48, 320.0), size.height * 0.4);
     final idle = c.textPrimary.withValues(alpha: 0.75);
 
     return Scaffold(
@@ -81,10 +78,7 @@ class NowPlayingScreen extends ConsumerWidget {
                           const SizedBox(height: 2),
                           const Text(
                             'Library',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                           ),
                         ],
                       ),
@@ -190,11 +184,7 @@ class NowPlayingScreen extends ConsumerWidget {
                       _PlainButton(
                         size: 56,
                         onTap: handler.skipToPrevious,
-                        child: RippleIcon(
-                          RippleIcons.previous,
-                          size: 30,
-                          color: c.textPrimary,
-                        ),
+                        child: RippleIcon(RippleIcons.previous, size: 30, color: c.textPrimary),
                       ),
                       GlassTapButton(
                         strong: true,
@@ -206,10 +196,7 @@ class NowPlayingScreen extends ConsumerWidget {
                           duration: const Duration(milliseconds: 220),
                           transitionBuilder: (child, anim) => ScaleTransition(
                             scale: Tween(begin: 0.6, end: 1.0).animate(
-                              CurvedAnimation(
-                                parent: anim,
-                                curve: Curves.easeOutBack,
-                              ),
+                              CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
                             ),
                             child: FadeTransition(opacity: anim, child: child),
                           ),
@@ -224,20 +211,14 @@ class NowPlayingScreen extends ConsumerWidget {
                       _PlainButton(
                         size: 56,
                         onTap: handler.skipToNext,
-                        child: RippleIcon(
-                          RippleIcons.next,
-                          size: 30,
-                          color: c.textPrimary,
-                        ),
+                        child: RippleIcon(RippleIcons.next, size: 30, color: c.textPrimary),
                       ),
                       _PlainButton(
                         size: 44,
                         // off → all → one → off
                         onTap: () => handler.setRepeatMode(switch (repeat) {
-                          AudioServiceRepeatMode.none =>
-                            AudioServiceRepeatMode.all,
-                          AudioServiceRepeatMode.all =>
-                            AudioServiceRepeatMode.one,
+                          AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
+                          AudioServiceRepeatMode.all => AudioServiceRepeatMode.one,
                           _ => AudioServiceRepeatMode.none,
                         }),
                         child: RippleIcon(
@@ -245,9 +226,7 @@ class NowPlayingScreen extends ConsumerWidget {
                               ? RippleIcons.repeatOne
                               : RippleIcons.repeat,
                           size: 22,
-                          color: repeat == AudioServiceRepeatMode.none
-                              ? idle
-                              : c.accent,
+                          color: repeat == AudioServiceRepeatMode.none ? idle : c.accent,
                         ),
                       ),
                     ],
@@ -268,22 +247,18 @@ class NowPlayingScreen extends ConsumerWidget {
                         _DockButton(
                           icon: RippleIcons.lyrics,
                           label: 'Lyrics',
-                          onTap: () =>
-                              Navigator.of(context).push(LyricsScreen.route()),
+                          onTap: () => Navigator.of(context).push(LyricsScreen.route()),
                         ),
                         _DockButton(
                           icon: RippleIcons.together,
                           label: 'Listen together',
                           size: 24,
-                          onTap: () =>
-                              Navigator.of(context)
-                                  .push(TogetherScreen.route()),
+                          onTap: () => Navigator.of(context).push(TogetherScreen.route()),
                         ),
                         _DockButton(
                           icon: RippleIcons.upNext,
                           label: 'Up next',
-                          onTap: () =>
-                              Navigator.of(context).push(QueueScreen.route()),
+                          onTap: () => Navigator.of(context).push(QueueScreen.route()),
                         ),
                       ],
                     ),
@@ -318,35 +293,23 @@ class GlassCircleButton extends StatelessWidget {
       onTap: onTap,
       width: size,
       height: size,
-      child: RippleIcon(
-        icon,
-        size: iconSize,
-        color: context.colors.textPrimary,
-      ),
+      child: RippleIcon(icon, size: iconSize, color: context.colors.textPrimary),
     );
   }
 }
 
 class _PlainButton extends StatelessWidget {
-  const _PlainButton({
-    required this.size,
-    required this.onTap,
-    required this.child,
-  });
+  const _PlainButton({required this.size, required this.onTap, required this.child});
   final double size;
   final VoidCallback onTap;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onTap: onTap,
-    child: SizedBox(
-      width: size,
-      height: size,
-      child: Center(child: child),
-    ),
-  );
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(width: size, height: size, child: Center(child: child)),
+      );
 }
 
 class _DockButton extends StatelessWidget {
@@ -363,24 +326,20 @@ class _DockButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: label,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: SizedBox(
-        width: 48,
-        height: 48,
-        child: Center(
-          child: RippleIcon(
-            icon,
-            size: size,
-            color: context.colors.textPrimary,
+        button: true,
+        label: label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              child: RippleIcon(icon, size: size, color: context.colors.textPrimary),
+            ),
           ),
         ),
-      ),
-    ),
-  );
+      );
 }
 
 /// Heart in a 48 px glass circle (design). Filled when it's a favourite.
@@ -392,8 +351,7 @@ class _HeartButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final id = songId;
-    final isFav =
-        id != null &&
+    final isFav = id != null &&
         (ref.watch(favouriteIdsProvider).value ?? const []).contains(id);
     return Semantics(
       button: true,
@@ -408,10 +366,9 @@ class _HeartButton extends ConsumerWidget {
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 260),
           transitionBuilder: (child, anim) => ScaleTransition(
-            scale: Tween(
-              begin: 0.4,
-              end: 1.0,
-            ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutBack)),
+            scale: Tween(begin: 0.4, end: 1.0).animate(
+              CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
+            ),
             child: child,
           ),
           child: RippleIcon(
@@ -444,8 +401,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final pos = ref.watch(positionProvider).value ?? Duration.zero;
-    final dur =
-        ref.watch(durationProvider).value ??
+    final dur = ref.watch(durationProvider).value ??
         ref.watch(currentItemProvider).value?.duration ??
         Duration.zero;
     final id = widget.songId;
@@ -466,18 +422,15 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
       children: [
         LayoutBuilder(
           builder: (context, box) {
-            double at(Offset local) =>
-                (local.dx / box.maxWidth).clamp(0.0, 1.0);
+            double at(Offset local) => (local.dx / box.maxWidth).clamp(0.0, 1.0);
             void seekTo(double f) => ref
                 .read(audioHandlerProvider)
                 .seek(Duration(milliseconds: (f * total).round()));
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapUp: (d) => seekTo(at(d.localPosition)),
-              onHorizontalDragStart: (d) =>
-                  setState(() => _drag = at(d.localPosition)),
-              onHorizontalDragUpdate: (d) =>
-                  setState(() => _drag = at(d.localPosition)),
+              onHorizontalDragStart: (d) => setState(() => _drag = at(d.localPosition)),
+              onHorizontalDragUpdate: (d) => setState(() => _drag = at(d.localPosition)),
               onHorizontalDragEnd: (_) {
                 final f = _drag;
                 if (f != null) seekTo(f);
@@ -547,13 +500,7 @@ class _SeekPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     const h = 8.0;
     final top = (size.height - h) / 2;
-    final track = RRect.fromLTRBR(
-      0,
-      top,
-      size.width,
-      top + h,
-      const Radius.circular(4),
-    );
+    final track = RRect.fromLTRBR(0, top, size.width, top + h, const Radius.circular(4));
     canvas.drawRRect(track, Paint()..color = groove);
     canvas.drawRRect(
       track,

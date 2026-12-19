@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassProgressIndicator, GlassSearchBar;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassProgressIndicator, GlassSearchBar;
 
 import '../../core/widgets/dialogs.dart';
 import '../../core/database/app_database.dart';
@@ -36,9 +35,7 @@ class LibraryScreen extends ConsumerWidget {
     return songs.when(
       // skipLoadingOnRefresh (default) keeps the list on screen during a rescan,
       // so the scroll position is never thrown away.
-      loading: () => const Center(
-        child: GlassProgressIndicator.circular(size: 28, strokeWidth: 3),
-      ),
+      loading: () => const Center(child: GlassProgressIndicator.circular(size: 28, strokeWidth: 3)),
       error: (e, _) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -95,8 +92,7 @@ class _Header extends ConsumerWidget {
     };
 
     final unit = switch (tab) {
-      LibraryTab.songs ||
-      LibraryTab.favourites => count == 1 ? 'song' : 'songs',
+      LibraryTab.songs || LibraryTab.favourites => count == 1 ? 'song' : 'songs',
       LibraryTab.playlists => count == 1 ? 'playlist' : 'playlists',
       LibraryTab.albums => count == 1 ? 'album' : 'albums',
       LibraryTab.artists => count == 1 ? 'artist' : 'artists',
@@ -115,13 +111,11 @@ class _Header extends ConsumerWidget {
               onTap: onOpenTogether ?? () {},
               width: 44,
               height: 44,
-              child: Center(
-                child: RippleIcon(
-                  RippleIcons.together,
-                  size: 22,
-                  color: c.textPrimary,
-                ),
-              ),
+              child: Center(child: RippleIcon(
+                      RippleIcons.together,
+                      size: 22,
+                      color: c.textPrimary,
+                    )),
             ),
           ],
         ),
@@ -305,11 +299,7 @@ class _ContinueCard extends ConsumerWidget {
                 radius: 22,
                 width: 44,
                 height: 44,
-                child: RippleIcon(
-                  RippleIcons.play,
-                  size: 18,
-                  color: c.textPrimary,
-                ),
+                child: RippleIcon(RippleIcons.play, size: 18, color: c.textPrimary),
               ),
             ],
           ),

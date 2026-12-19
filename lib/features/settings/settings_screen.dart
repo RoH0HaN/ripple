@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassProgressIndicator;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassProgressIndicator;
 
 import '../../core/theme/ripple_colors.dart';
 import '../../core/update/updater.dart';
@@ -50,34 +49,34 @@ class SettingsScreen extends ConsumerWidget {
         PopIn(
           index: 1,
           child: _Group(
-            children: [
-              _Row(
-                title: 'Theme',
-                height: 60,
-                trailing: Segmented<ThemeMode>(
-                  values: ThemeMode.values,
-                  selected: settings.themeMode,
-                  label: (m) => m.name[0].toUpperCase() + m.name.substring(1),
-                  onSelect: notifier.setThemeMode,
-                ),
+          children: [
+            _Row(
+              title: 'Theme',
+              height: 60,
+              trailing: Segmented<ThemeMode>(
+                values: ThemeMode.values,
+                selected: settings.themeMode,
+                label: (m) => m.name[0].toUpperCase() + m.name.substring(1),
+                onSelect: notifier.setThemeMode,
               ),
-              _Row(
-                title: 'Accent colour',
-                trailing: _Swatches(
-                  selected: settings.accent,
-                  onSelect: notifier.setAccent,
-                ),
+            ),
+            _Row(
+              title: 'Accent colour',
+              trailing: _Swatches(
+                selected: settings.accent,
+                onSelect: notifier.setAccent,
               ),
-              _Row(
-                title: 'Colours follow album art',
-                subtitle: 'Background glows match each song',
-                trailing: RippleSwitch(
-                  value: settings.followArt,
-                  onChanged: notifier.setFollowArt,
-                ),
+            ),
+            _Row(
+              title: 'Colours follow album art',
+              subtitle: 'Background glows match each song',
+              trailing: RippleSwitch(
+                value: settings.followArt,
+                onChanged: notifier.setFollowArt,
               ),
-            ],
-          ),
+            ),
+          ],
+        ),
         ),
 
         // ---------- Playback ----------
@@ -85,13 +84,13 @@ class SettingsScreen extends ConsumerWidget {
         PopIn(
           index: 2,
           child: const _Group(
-            children: [
-              _Row(
-                title: 'Remember position',
-                subtitle: 'For files longer than 20 minutes',
-              ),
-            ],
-          ),
+          children: [
+            _Row(
+              title: 'Remember position',
+              subtitle: 'For files longer than 20 minutes',
+            ),
+          ],
+        ),
         ),
 
         // ---------- Library ----------
@@ -99,31 +98,27 @@ class SettingsScreen extends ConsumerWidget {
         PopIn(
           index: 3,
           child: _Group(
-            children: [
-              _Row(
-                title: 'Hide short audio',
-                subtitle: 'Skips voice notes and ringtones under 30 s',
-                trailing: RippleSwitch(
-                  value: settings.hideShortAudio,
-                  onChanged: notifier.setHideShortAudio,
-                ),
+          children: [
+            _Row(
+              title: 'Hide short audio',
+              subtitle: 'Skips voice notes and ringtones under 30 s',
+              trailing: RippleSwitch(
+                value: settings.hideShortAudio,
+                onChanged: notifier.setHideShortAudio,
               ),
-              _Row(
-                title: 'Rescan library',
-                trailing: _Value(
-                  songCount == null ? 'Scanning…' : '$songCount songs',
-                ),
-                onTap: () {
-                  ref.invalidate(songsProvider);
-                  showToast(
-                    context,
-                    'Rescanning your music',
-                    icon: RippleIcons.refresh,
-                  );
-                },
+            ),
+            _Row(
+              title: 'Rescan library',
+              trailing: _Value(
+                songCount == null ? 'Scanning…' : '$songCount songs',
               ),
-            ],
-          ),
+              onTap: () {
+                ref.invalidate(songsProvider);
+                showToast(context, 'Rescanning your music', icon: RippleIcons.refresh);
+              },
+            ),
+          ],
+        ),
         ),
 
         // ---------- Updates ----------
@@ -163,11 +158,7 @@ class _UpdatesGroup extends ConsumerWidget {
       status = _Row(
         title: 'Couldn\'t check for updates',
         subtitle: 'Tap to try again',
-        trailing: RippleIcon(
-          RippleIcons.refresh,
-          size: 18,
-          color: c.textSecondary,
-        ),
+        trailing: RippleIcon(RippleIcons.refresh, size: 18, color: c.textSecondary),
         onTap: () => ref.invalidate(updateCheckProvider),
       );
     } else if (update == null) {
@@ -183,10 +174,7 @@ class _UpdatesGroup extends ConsumerWidget {
 
     return _Group(
       children: [
-        _Row(
-          title: 'Current version',
-          trailing: _Value(version, chevron: false),
-        ),
+        _Row(title: 'Current version', trailing: _Value(version, chevron: false)),
         status,
       ],
     );
@@ -201,8 +189,7 @@ class _UpdateAvailable extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final busy =
-        progress.phase == UpdatePhase.downloading ||
+    final busy = progress.phase == UpdatePhase.downloading ||
         progress.phase == UpdatePhase.installing;
     final subtitle = switch (progress.phase) {
       UpdatePhase.downloading =>
@@ -224,10 +211,7 @@ class _UpdateAvailable extends ConsumerWidget {
                   children: [
                     Text(
                       'Ripple ${update.version} is available',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -355,10 +339,7 @@ class _Row extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                      ),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
                     ),
                     if (subtitle != null) ...[
                       const SizedBox(height: 2),
@@ -438,10 +419,7 @@ class _Swatches extends StatelessWidget {
                     boxShadow: a == selected
                         ? [
                             BoxShadow(color: c.textPrimary, spreadRadius: 4),
-                            BoxShadow(
-                              color: pageBackground(context),
-                              spreadRadius: 2,
-                            ),
+                            BoxShadow(color: pageBackground(context), spreadRadius: 2),
                           ]
                         : const [],
                   ),

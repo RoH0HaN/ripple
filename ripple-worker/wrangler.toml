@@ -1,0 +1,11 @@
+# Ripple's small server on Cloudflare Workers (free plan).
+name = "ripple-worker"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "ripple-c5a9b"
+
+# Secrets (set with `npx wrangler secret put NAME`, never written here):
+#   TURN_KEY_ID         – Cloudflare dashboard → Realtime → TURN Server → key ID
+#   TURN_KEY_API_TOKEN  – that key's API token (shown only once)
