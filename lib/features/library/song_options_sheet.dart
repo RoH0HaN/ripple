@@ -103,6 +103,7 @@ Future<void> showSongOptions(
               title: album.title,
               subtitle: '${album.artist} · ${album.songs.length} songs',
               songs: album.songs,
+              numbered: true,
             ),
           ),
         ),
@@ -261,7 +262,7 @@ class _ActionSheet extends StatelessWidget {
                         borderRadius: BorderRadius.circular(14),
                         onTap: () => Navigator.pop(context, a),
                         child: SizedBox(
-                          height: 52,
+                          height: 50,
                           child: Row(
                             children: [
                               Container(
@@ -287,6 +288,7 @@ class _ActionSheet extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: t.bodyLarge?.copyWith(
+                                    fontSize: 16,
                                     color: a.destructive
                                         ? c.danger
                                         : c.textPrimary,

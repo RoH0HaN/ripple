@@ -45,11 +45,11 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
       body: GlowBackground(
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
+            padding: const EdgeInsets.fromLTRB(24, 56, 24, 24),
             child: Column(
               children: [
                 const RippleLogo(size: 140),
-                const SizedBox(height: 28),
+                const SizedBox(height: 34),
                 Text('Ripple', style: t.headlineLarge?.copyWith(fontSize: 40)),
                 const SizedBox(height: 12),
                 Text(
@@ -61,47 +61,25 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                     height: 1.45,
                   ),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 34),
+                // Design: one glass card, two rows (music files · notifications).
                 Glass(
                   radius: 24,
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: Column(
                     children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: c.divider,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: RippleIcon(
-                          RippleIcons.library,
-                          color: c.textPrimary,
-                          size: 20,
-                        ),
+                      _PermissionRow(
+                        icon: RippleIcons.library,
+                        title: 'Your music files',
+                        subtitle: blocked
+                            ? 'Turn on "Music and audio" for Ripple in Settings'
+                            : 'To find the songs on this phone',
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Your music files',
-                              style: t.bodyLarge?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              blocked
-                                  ? 'Turn on "Music and audio" for Ripple in Settings'
-                                  : 'To find the songs on this phone',
-                              style: t.bodyMedium?.copyWith(
-                                color: c.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
+                      Container(height: 1, color: c.textPrimary.withValues(alpha: 0.12)),
+                      const _PermissionRow(
+                        icon: RippleIcons.bell,
+                        title: 'Notifications',
+                        subtitle: 'For controls on your lock screen',
                       ),
                     ],
                   ),
@@ -133,6 +111,59 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PermissionRow extends StatelessWidget {
+  const _PermissionRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+  final RippleIconData icon;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: c.textPrimary.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: RippleIcon(icon, color: c.textPrimary, size: 20),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: c.textPrimary.withValues(alpha: 0.72),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

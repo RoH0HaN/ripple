@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../theme/ripple_colors.dart';
 
@@ -14,12 +15,20 @@ class Glass extends StatelessWidget {
     this.radius = 22,
     this.padding = EdgeInsets.zero,
     this.strong = false,
+    this.liquid = false,
   });
 
   final Widget child;
   final double radius;
   final EdgeInsetsGeometry padding;
   final bool strong; // stronger glass for the mini-player and tab bar
+
+  /// Real refracting "liquid glass" (liquid_glass_widgets) instead of a
+  /// plain blur. Used for things that FLOAT over content: mini-player,
+  /// round buttons, the play button, the Now Playing dock. Strong glass is
+  /// always liquid. Cards inside scrolling lists stay on the cheaper blur,
+  /// as the package itself recommends.
+  final bool liquid;
 
   // CSS blur(28px) ≈ Flutter sigma 14 (Flutter's sigma is about half).
   static final ImageFilter _filter = ImageFilter.compose(
@@ -31,6 +40,33 @@ class Glass extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    if (strong || liquid) {
+      // The liquid glass surface only "feels" touches where something is
+      // drawn inside it (text, icons). In the gaps, taps fell THROUGH to the
+      // list underneath, e.g. tapping the mini-player played another song.
+      // An opaque Listener makes the whole panel catch touches, like before.
+      return Listener(
+        behavior: HitTestBehavior.opaque,
+        child: GlassContainer(
+        useOwnLayer: true,
+        quality: GlassQuality.premium,
+        shape: LiquidRoundedSuperellipse(borderRadius: radius),
+        padding: padding,
+        settings: LiquidGlassSettings(
+          // A light tint so text stays readable on busy album art.
+          glassColor: isDark
+              ? (strong ? const Color(0x47201A33) : const Color(0x2E201A33))
+              : (strong ? const Color(0x8CFFFFFF) : const Color(0x66FFFFFF)),
+            thickness: 18,
+            blur: strong ? 8 : 6,
+            saturation: 1.6,
+          ),
+          child: child,
+        ),
+      );
+    }
+
     final shape = BorderRadius.circular(radius);
     final fill = strong ? c.glassStrong : c.glass;
     final highlight = Colors.white.withValues(alpha: isDark ? 0.08 : 0.30);

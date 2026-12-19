@@ -46,7 +46,7 @@ class RippleColors extends ThemeExtension<RippleColors> {
     background: Color(0xFF0C0A14),
     glass: Color(0x17FFFFFF), // white 9%
     glassStrong: Color(0x73282040),
-    glassEdge: Color(0x2EFFFFFF), // white 18%
+    glassEdge: Color(0x1AFFFFFF), // white 10% (softer than the design's 18%)
     textPrimary: Color(0xFFFFFFFF),
     textSecondary: Color(0xB8FFFFFF), // white 72%
     divider: Color(0x1FFFFFFF),

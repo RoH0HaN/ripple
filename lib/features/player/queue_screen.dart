@@ -61,6 +61,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                     GestureDetector(
                       onTap: () => Navigator.of(context).pop(),
                       child: Glass(
+                        liquid: true,
                         radius: 22,
                         child: SizedBox(
                           width: 44,
@@ -72,15 +73,18 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                         ),
                       ),
                     ),
-                    Expanded(
+                    const Expanded(
                       child: Center(
-                        child: Text('Up Next', style: t.titleMedium),
+                        child: Text(
+                          'Up Next',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 44),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 if (current != null)
                   Glass(
                     radius: 22,
@@ -124,17 +128,41 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                             ],
                           ),
                         ),
+                        // Little equaliser bars (design)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              for (final h in const [10.0, 18.0, 7.0, 14.0])
+                                Container(
+                                  width: 3,
+                                  height: h,
+                                  margin: const EdgeInsets.only(left: 3),
+                                  decoration: BoxDecoration(
+                                    color: c.accent,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 20),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
                   children: [
                     Text('Playing next', style: t.titleMedium),
                     const Spacer(),
                     Text(
-                      '${upNext.length} songs',
-                      style: t.bodyMedium?.copyWith(color: c.textSecondary),
+                      _summary(upNext),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: c.textPrimary.withValues(alpha: 0.7),
+                      ),
                     ),
                   ],
                 ),
@@ -182,9 +210,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                                         child: Glass(
                                           strong: true,
                                           radius: 18,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                          ),
+
                                           child: child!,
                                         ),
                                       ),
@@ -222,7 +248,19 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                                 handler.skipToQueueItem(e.index);
                                 handler.play();
                               },
-                              onRemove: () => handler.removeFromQueue(e.index),
+                              onRemove: () {
+                                // Take it off screen right away (a swiped-away
+                                // row must leave the list in the same frame).
+                                setState(() {
+                                  _optimistic = [...upNext]..removeAt(i);
+                                });
+                                Future.delayed(const Duration(seconds: 2), () {
+                                  if (mounted && _optimistic != null) {
+                                    setState(() => _optimistic = null);
+                                  }
+                                });
+                                handler.removeFromQueue(e.index);
+                              },
                             );
                           },
                         ),
@@ -235,6 +273,20 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
     );
   }
 
+  /// "5 songs · 19 min"
+  String _summary(List<_Entry> list) {
+    final n = list.length;
+    final songs = n == 1 ? '1 song' : '$n songs';
+    var total = Duration.zero;
+    for (final e in list) {
+      total += e.item.duration ?? Duration.zero;
+    }
+    if (total == Duration.zero) return songs;
+    final mins = total.inMinutes;
+    final length = mins >= 60 ? '${mins ~/ 60} hr ${mins % 60} min' : '$mins min';
+    return '$songs · $length';
+  }
+
   /// Same songs in the same order?
   bool _sameOrder(List<_Entry> a, List<_Entry> b) {
     if (a.length != b.length) return false;
@@ -245,6 +297,8 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
   }
 }
 
+/// Design: 58 high, 42 px cover, title + artist, drag handle on the right.
+/// Swipe a row left to remove it from Up Next.
 class _QueueRow extends StatelessWidget {
   const _QueueRow({
     super.key,
@@ -264,58 +318,81 @@ class _QueueRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final t = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: SizedBox(
-        height: 62,
-        child: Row(
-          children: [
-            ArtworkImage(
-              songId: item.extras?['songId'] as int?,
-              seed: item.title,
-              size: 44,
-              radius: 11,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
+    return Dismissible(
+      key: ValueKey('dismiss-${item.id}-$listIndex'),
+      direction: DismissDirection.endToStart,
+      onDismissed: (_) => onRemove(),
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 18),
+        decoration: BoxDecoration(
+          color: c.danger.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: RippleIcon(RippleIcons.delete, size: 20, color: c.danger),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3), // 6 px between rows
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: SizedBox(
+              height: 58,
+              child: Row(
                 children: [
-                  Text(
-                    item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+                  ArtworkImage(
+                    songId: item.extras?['songId'] as int?,
+                    seed: item.title,
+                    size: 42,
+                    radius: 11,
                   ),
-                  Text(
-                    item.artist ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.bodyMedium?.copyWith(color: c.textSecondary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          item.artist ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: c.textPrimary.withValues(alpha: 0.68),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ReorderableDragStartListener(
+                    index: listIndex,
+                    enabled: canDrag,
+                    child: SizedBox(
+                      width: 40,
+                      height: 44,
+                      child: Center(
+                        child: RippleIcon(
+                          RippleIcons.dragHandle,
+                          color: canDrag
+                              ? c.textPrimary.withValues(alpha: 0.7)
+                              : c.divider,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
-            IconButton(
-              tooltip: 'Remove',
-              icon: RippleIcon(RippleIcons.remove, color: c.textSecondary),
-              onPressed: onRemove,
-            ),
-            ReorderableDragStartListener(
-              index: listIndex,
-              enabled: canDrag,
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: RippleIcon(
-                  RippleIcons.dragHandle,
-                  color: canDrag ? c.textSecondary : c.divider,
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

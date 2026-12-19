@@ -1,0 +1,828 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/ripple_colors.dart';
+import '../../core/widgets/avatar.dart';
+import '../../core/widgets/dialogs.dart';
+import '../../core/widgets/glass.dart';
+import '../../core/widgets/glow_background.dart';
+import '../../core/widgets/ripple_icons.dart';
+import '../../core/widgets/slide_up_route.dart';
+import '../../core/widgets/surfaces.dart';
+import '../auth/auth_providers.dart';
+import '../home/home_shell.dart';
+import '../player/glow_providers.dart';
+import 'data/pairing_repository.dart';
+import 'pairing_providers.dart';
+
+class TogetherScreen extends ConsumerWidget {
+  const TogetherScreen({super.key, this.asTab = false});
+
+  /// true inside the home tabs (no back button, room for the floating bars);
+  /// false when opened from Now Playing or Settings.
+  final bool asTab;
+
+  static Route<void> route() => slideUpRoute(const TogetherScreen());
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final user = ref.watch(authUserProvider).value;
+    final bottom = asTab
+        ? ShellMetrics.listEndPadding(context)
+        : MediaQuery.paddingOf(context).bottom + 24;
+
+    final Widget body;
+    if (user == null) {
+      body = _SignedOutView(bottom: bottom);
+    } else {
+      body = ref
+          .watch(pairingProvider)
+          .when(
+            loading: () =>
+                const Center(child: CircularProgressIndicator.adaptive()),
+            error: (e, _) {
+              debugPrint('Pairing: $e');
+              return const _Info(
+                'Couldn\'t reach Ripple\'s server.\nCheck your internet.',
+              );
+            },
+            data: (p) => p == null
+                ? _LinkView(bottom: bottom)
+                : _PairedView(pairing: p, bottom: bottom),
+          );
+    }
+
+    // In the tab bar the shell already draws the background and the fades.
+    if (asTab) {
+      return Padding(
+        padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + 12),
+        child: body,
+      );
+    }
+
+    return Scaffold(
+      body: GlowBackground(
+        glows: ref.watch(appGlowsProvider),
+        child: Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                MediaQuery.paddingOf(context).top + 8,
+                20,
+                8,
+              ),
+              child: Row(
+                children: [
+                  GestureDetector(
+                    onTap: () => Navigator.of(context).pop(),
+                    child: Glass(
+                      liquid: true,
+                      radius: 22,
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Center(
+                          child: RippleIcon(
+                            RippleIcons.chevronDown,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Expanded(
+                    child: Center(
+                      child: Text(
+                        'Listen Together',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 44), // balances the back button
+                ],
+              ),
+            ),
+            Expanded(child: body),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Hero from the design's "Listen together" screen: rings, title, one line.
+class _Hero extends StatelessWidget {
+  const _Hero();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Column(
+      children: [
+        const SizedBox(
+          height: 150,
+          child: Center(child: RippleRings(size: 150)),
+        ),
+        const Text(
+          'Listen together',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 28,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.5,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+            'Play a song on your phone and it plays on theirs, in sync, '
+            'even when you\'re miles apart.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 15,
+              height: 1.45,
+              color: c.textPrimary.withValues(alpha: 0.76),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Not signed in yet: hero + "Continue with Google".
+class _SignedOutView extends ConsumerStatefulWidget {
+  const _SignedOutView({required this.bottom});
+  final double bottom;
+
+  @override
+  ConsumerState<_SignedOutView> createState() => _SignedOutViewState();
+}
+
+class _SignedOutViewState extends ConsumerState<_SignedOutView> {
+  bool _busy = false;
+
+  Future<void> _signIn() async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(authServiceProvider).signInWithGoogle();
+    } catch (e) {
+      debugPrint('Auth: $e');
+      if (mounted) showToast(context, 'Sign-in failed. Try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return ListView(
+      primary: false,
+      padding: EdgeInsets.fromLTRB(20, 0, 20, widget.bottom),
+      children: [
+        const _Hero(),
+        const SizedBox(height: 26),
+        PrimaryButton(
+          label: 'Continue with Google',
+          width: double.infinity,
+          height: 54,
+          radius: 27,
+          busy: _busy,
+          onTap: _signIn,
+          leading: Text(
+            'G',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: c.accent,
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          'Signing in is only needed for listening together. '
+          'Your music stays on your phone.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.45,
+            color: c.textPrimary.withValues(alpha: 0.62),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Info extends StatelessWidget {
+  const _Info(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Text(
+      text,
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 15, color: context.colors.textSecondary),
+    ),
+  );
+}
+
+/// Accent-coloured square with an icon, as in the design's "Start a room".
+class _IconTile extends StatelessWidget {
+  const _IconTile(this.icon);
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 48,
+    height: 48,
+    decoration: BoxDecoration(
+      color: context.colors.accent,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Icon(icon, size: 24, color: const Color(0xFF120E1F)),
+  );
+}
+
+// ============================================================ not linked
+
+class _LinkView extends ConsumerStatefulWidget {
+  const _LinkView({required this.bottom});
+  final double bottom;
+
+  @override
+  ConsumerState<_LinkView> createState() => _LinkViewState();
+}
+
+class _LinkViewState extends ConsumerState<_LinkView> {
+  final _input = TextEditingController();
+  String? _code;
+  DateTime? _expires;
+  Timer? _tick;
+  bool _creating = false;
+  bool _joining = false;
+
+  PairingRepository get _repo => ref.read(pairingRepositoryProvider);
+
+  Duration get _left {
+    final e = _expires;
+    if (e == null) return Duration.zero;
+    final d = e.difference(DateTime.now());
+    return d.isNegative ? Duration.zero : d;
+  }
+
+  void _fail(Object e) {
+    debugPrint('Pairing: $e');
+    if (!mounted) return;
+    showToast(
+      context,
+      e is PairingError
+          ? e.message
+          : 'Something went wrong. Check your internet.',
+    );
+  }
+
+  Future<void> _create() async {
+    final user = ref.read(authUserProvider).value;
+    if (user == null) return;
+    setState(() => _creating = true);
+    try {
+      final code = await _repo.createCode(user);
+      _tick?.cancel();
+      _tick = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted || _left == Duration.zero) timer.cancel();
+        if (mounted) setState(() {});
+      });
+      setState(() {
+        _code = code;
+        _expires = DateTime.now().add(PairingRepository.codeLifetime);
+      });
+    } catch (e) {
+      _fail(e);
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  Future<void> _cancel() async {
+    final code = _code;
+    _tick?.cancel();
+    setState(() {
+      _code = null;
+      _expires = null;
+    });
+    if (code != null) {
+      try {
+        await _repo.cancelCode(code);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _join() async {
+    final user = ref.read(authUserProvider).value;
+    if (user == null) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _joining = true);
+    try {
+      await _repo.redeem(_input.text, user);
+    } catch (e) {
+      _fail(e);
+    } finally {
+      if (mounted) setState(() => _joining = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    _input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return ListView(
+      primary: false,
+      padding: EdgeInsets.fromLTRB(20, 0, 20, widget.bottom),
+      children: [
+        const _Hero(),
+        const SizedBox(height: 22),
+        _inviteCard(c),
+        const SizedBox(height: 14),
+        _joinCard(c),
+        const SizedBox(height: 18),
+        Text(
+          'You only link once. After that, starting is one tap.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, height: 1.45, color: c.textSecondary),
+        ),
+      ],
+    );
+  }
+
+  Widget _inviteCard(RippleColors c) {
+    final code = _code;
+    final left = _left;
+
+    // No code yet → a single tappable row
+    if (code == null) {
+      return GestureDetector(
+        onTap: _creating ? null : _create,
+        child: Glass(
+          radius: 24,
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const _IconTile(Icons.add_rounded),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Invite your partner',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Get a code to send them',
+                      style: TextStyle(fontSize: 13, color: c.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              _creating
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final expired = left == Duration.zero;
+    final mmss =
+        '${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}';
+    final pretty = '${code.substring(0, 3)}·${code.substring(3)}'; // K7P·3QX
+
+    return Glass(
+      radius: 24,
+      padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Your code',
+                      style: TextStyle(fontSize: 12, color: c.textSecondary),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      pretty,
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 3.6,
+                        color: expired ? c.textSecondary : c.textPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!expired)
+                GestureDetector(
+                  onTap: () async {
+                    await Clipboard.setData(ClipboardData(text: code));
+                    if (mounted) showToast(context, 'Code copied');
+                  },
+                  child: Inset(
+                    tone: InsetTone.raised,
+                    radius: 22,
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.copy_rounded, size: 18),
+                        SizedBox(width: 8),
+                        Text(
+                          'Copy',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  expired ? 'This code expired' : 'Expires in $mmss',
+                  style: TextStyle(fontSize: 13, color: c.textSecondary),
+                ),
+              ),
+              GestureDetector(
+                onTap: expired ? _create : _cancel,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Text(
+                    expired ? 'New code' : 'Cancel',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: c.accent,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _joinCard(RippleColors c) {
+    return Glass(
+      radius: 24,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Join with a code',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Inset(
+                  height: 50,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: TextField(
+                    controller: _input,
+                    maxLength: 6,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textCapitalization: TextCapitalization.characters,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9]')),
+                      _UpperCase(),
+                    ],
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 2.4,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      border: InputBorder.none,
+                      counterText: '',
+                      contentPadding: EdgeInsets.zero,
+                      hintText: 'ABC123',
+                      hintStyle: TextStyle(
+                        color: c.textSecondary.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    onSubmitted: (_) => _join(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              PrimaryButton(
+                label: 'Join',
+                width: 84,
+                busy: _joining,
+                onTap: _join,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UpperCase extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) => newValue.copyWith(text: newValue.text.toUpperCase());
+}
+
+// ============================================================ linked
+
+class _PairedView extends ConsumerWidget {
+  const _PairedView({required this.pairing, required this.bottom});
+  final Pairing pairing;
+  final double bottom;
+
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  Future<void> _unlink(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog.adaptive(
+        title: Text('Unlink from ${pairing.partner.name}?'),
+        content: const Text('You can link again any time with a new code.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Unlink'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(pairingRepositoryProvider).unpair(pairing.id);
+    } catch (e) {
+      debugPrint('Pairing: $e');
+      if (context.mounted)
+        showToast(context, 'Couldn\'t unlink. Check your internet.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final me = ref.watch(authUserProvider).value;
+    final since = pairing.since;
+    final partnerFirst = pairing.partner.name.split(' ').first;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 4, 20, bottom),
+      child: Column(
+        children: [
+          // ---- The two of you
+          Glass(
+            radius: 30,
+            child: SizedBox(
+              height: 210,
+              child: Stack(
+                children: [
+                  const Positioned(
+                    top: 3,
+                    left: 0,
+                    right: 0,
+                    child: Center(child: RippleRings(size: 150, dot: false)),
+                  ),
+                  Positioned(
+                    left: 28,
+                    top: 34,
+                    child: _Person(
+                      name: me?.displayName ?? 'You',
+                      photo: me?.photoURL,
+                      label: 'You',
+                    ),
+                  ),
+                  Positioned(
+                    right: 28,
+                    top: 34,
+                    child: _Person(
+                      name: pairing.partner.name,
+                      photo: pairing.partner.photo,
+                      label: partnerFirst,
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 18,
+                    child: Center(
+                      child: _StatusPill(
+                        since == null
+                            ? 'Linked'
+                            : 'Linked since ${since.day} ${_months[since.month - 1]}',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ---- Where "start a session" will go (Milestone 5)
+          Opacity(
+            opacity: 0.6,
+            child: Glass(
+              radius: 24,
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  const _IconTile(Icons.play_arrow_rounded),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Start listening together',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Coming in the next update',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const Spacer(),
+          GestureDetector(
+            onTap: () => _unlink(context, ref),
+            child: Inset(
+              tone: InsetTone.danger,
+              radius: 27,
+              height: 54,
+              width: double.infinity,
+              child: Text(
+                'Unlink',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: dangerText(context),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Person extends StatelessWidget {
+  const _Person({required this.name, required this.photo, required this.label});
+  final String name;
+  final String? photo;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 88,
+    child: Column(
+      children: [
+        DecoratedBox(
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: Color(0x4D000000),
+                blurRadius: 20,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Avatar(name: name, photo: photo, size: 72),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+      ],
+    ),
+  );
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = context.colors.accent;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: accent.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: accent,
+              shape: BoxShape.circle,
+              boxShadow: [BoxShadow(color: accent, blurRadius: 8)],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            text,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+}

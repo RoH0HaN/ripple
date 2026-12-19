@@ -8,6 +8,8 @@ import '../../core/theme/ripple_colors.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/default_cover.dart';
 import '../../core/widgets/glass.dart';
+import '../../core/widgets/surfaces.dart';
+import '../home/home_shell.dart';
 import '../player/player_providers.dart';
 import 'collection_screen.dart';
 import 'data/song.dart';
@@ -16,41 +18,51 @@ import 'playlist_screen.dart';
 import 'song_options_sheet.dart';
 
 class LibraryScreen extends ConsumerWidget {
-  const LibraryScreen({super.key});
+  const LibraryScreen({super.key, this.onOpenTogether});
+
+  /// The round button next to the title (switches to the Together tab).
+  final VoidCallback? onOpenTogether;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final songs = ref.watch(songsProvider);
     ref.watch(sessionRestoreProvider); // put last session back once songs load
+    final top = MediaQuery.paddingOf(context).top;
 
-    return SafeArea(
-      bottom: false,
-      child: songs.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              'Could not read your music:\n$e',
-              textAlign: TextAlign.center,
+    return songs.when(
+      // skipLoadingOnRefresh (default) keeps the list on screen during a rescan,
+      // so the scroll position is never thrown away.
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'Could not read your music:\n$e',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
+      // No SafeArea and no pull-to-refresh: the list scrolls under the
+      // status bar (the shell fades it there), like the design.
+      // Rescanning lives in Settings.
+      data: (_) => CustomScrollView(
+        // Each tab owns its scroll position (tabs live side by side in an
+        // IndexedStack and must not share Android's primary controller).
+        primary: false,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(20, top + 12, 20, 6),
+            sliver: SliverToBoxAdapter(
+              child: _Header(onOpenTogether: onOpenTogether),
             ),
           ),
-        ),
-        data: (_) => RefreshIndicator(
-          onRefresh: () => ref.refresh(songsProvider.future),
-          child: const CustomScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(20, 16, 20, 16),
-                sliver: SliverToBoxAdapter(child: _Header()),
-              ),
-              _TabContent(),
-              // Room for the mini-player + tab bar
-              SliverToBoxAdapter(child: SizedBox(height: 200)),
-            ],
+          const _TabContent(),
+          // Room for the mini-player + tab bar
+          SliverToBoxAdapter(
+            child: SizedBox(height: ShellMetrics.listEndPadding(context)),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -59,7 +71,8 @@ class LibraryScreen extends ConsumerWidget {
 // ---------------- Header: title, count, search, tabs ----------------
 
 class _Header extends ConsumerWidget {
-  const _Header();
+  const _Header({this.onOpenTogether});
+  final VoidCallback? onOpenTogether;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -75,50 +88,88 @@ class _Header extends ConsumerWidget {
       LibraryTab.playlists => ref.watch(playlistsProvider).value?.length ?? 0,
     };
 
+    final unit = switch (tab) {
+      LibraryTab.songs || LibraryTab.favourites => count == 1 ? 'song' : 'songs',
+      LibraryTab.playlists => count == 1 ? 'playlist' : 'playlists',
+      LibraryTab.albums => count == 1 ? 'album' : 'albums',
+      LibraryTab.artists => count == 1 ? 'artist' : 'artists',
+      LibraryTab.folders => count == 1 ? 'folder' : 'folders',
+    };
+
+    // Design: title row · search · chips · continue card · "Songs  762 songs",
+    // 16 px apart.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Library', style: t.headlineLarge),
-        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(child: Text('Library', style: t.headlineLarge)),
+            GestureDetector(
+              onTap: onOpenTogether,
+              child: Glass(
+                liquid: true,
+                radius: 22,
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: RippleIcon(
+                      RippleIcons.together,
+                      size: 22,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
         const _SearchField(),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         SizedBox(
-          height: 38,
+          height: 36,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: LibraryTab.values.length,
             separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (_, i) {
               final item = LibraryTab.values[i];
-              final selected = item == tab;
-              return GestureDetector(
+              return FilterChipPill(
+                label: item.label,
+                selected: item == tab,
                 onTap: () => ref.read(libraryTabProvider.notifier).select(item),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: selected ? c.solid : c.glass,
-                    borderRadius: BorderRadius.circular(19),
-                    border: Border.all(color: c.glassEdge),
-                  ),
-                  child: Text(
-                    item.label,
-                    style: t.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: selected ? c.onSolid : c.textPrimary,
-                    ),
-                  ),
-                ),
               );
             },
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         const _ContinueCard(),
-        Text(
-          '$count ${tab.label.toLowerCase()}',
-          style: t.bodyMedium?.copyWith(color: c.textSecondary),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Expanded(
+                child: Text(
+                  tab.label,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+              Text(
+                '$count $unit',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: c.textPrimary.withValues(alpha: 0.7),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -153,12 +204,16 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
     return Glass(
       radius: 22,
       child: SizedBox(
-        height: 46,
+        height: 42, // 44 minus the 1px border, top and bottom
         child: Row(
           children: [
-            const SizedBox(width: 14),
-            RippleIcon(RippleIcons.search, size: 20, color: c.textSecondary),
-            const SizedBox(width: 8),
+            const SizedBox(width: 16),
+            RippleIcon(
+              RippleIcons.search,
+              size: 18,
+              color: c.textPrimary.withValues(alpha: 0.75),
+            ),
+            const SizedBox(width: 10),
             Expanded(
               child: TextField(
                 controller: _controller,
@@ -170,7 +225,9 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
                   isCollapsed: true,
                   border: InputBorder.none,
                   hintText: 'Songs, artists, folders',
-                  hintStyle: t.bodyLarge?.copyWith(color: c.textSecondary),
+                  hintStyle: t.bodyLarge?.copyWith(
+                    color: c.textPrimary.withValues(alpha: 0.6),
+                  ),
                 ),
               ),
             ),
@@ -187,7 +244,7 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
                 },
               )
             else
-              const SizedBox(width: 14),
+              const SizedBox(width: 16),
           ],
         ),
       ),
@@ -213,7 +270,7 @@ class _ContinueCard extends ConsumerWidget {
     final left = song.duration - resume.position;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.only(bottom: 16),
       child: GestureDetector(
         onTap: () => ref.read(audioHandlerProvider).playSongs([song], 0),
         child: Glass(
@@ -271,13 +328,13 @@ class _ContinueCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Glass(
+              // Flat, not glass: glass inside glass flickers on Android.
+              Inset(
+                tone: InsetTone.raised,
                 radius: 22,
-                child: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: RippleIcon(RippleIcons.play, color: c.textPrimary),
-                ),
+                width: 44,
+                height: 44,
+                child: RippleIcon(RippleIcons.play, size: 18, color: c.textPrimary),
               ),
             ],
           ),
@@ -393,6 +450,7 @@ class _TabContent extends ConsumerWidget {
                         title: a.title,
                         subtitle: '${a.artist} · ${a.songs.length} songs',
                         songs: a.songs,
+                        numbered: true,
                       ),
                     ),
                   );
@@ -571,28 +629,59 @@ class _RowTile extends StatelessWidget {
   }
 }
 
-// ---------------- One song row (unchanged) ----------------
+// ---------------- One song row ----------------
 
-class SongTile extends StatelessWidget {
-  const SongTile({super.key, required this.song, this.onTap, this.onLongPress});
+/// Design: 60 high, 46 px cover, title 15/600, artist 13 at 68%,
+/// time 13 at 62%. The song that's playing has its title in the accent colour.
+class SongTile extends ConsumerWidget {
+  const SongTile({
+    super.key,
+    required this.song,
+    this.onTap,
+    this.onLongPress,
+    this.number,
+  });
   final Song song;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
+  /// Album pages show the track number instead of the cover.
+  final int? number;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final t = Theme.of(context).textTheme;
+    final playing = ref.watch(
+      currentItemProvider.select((a) => a.value?.extras?['songId'] == song.id),
+    );
+    final dim = c.textPrimary;
+
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(14),
       child: SizedBox(
-        height: 62,
+        height: number == null ? 60 : 54,
         child: Row(
           children: [
-            ArtworkImage(songId: song.id, seed: song.title, size: 46),
-            const SizedBox(width: 12),
+            if (number == null) ...[
+              ArtworkImage(songId: song.id, seed: song.title, size: 46),
+              const SizedBox(width: 12),
+            ] else ...[
+              SizedBox(
+                width: 20,
+                child: Text(
+                  '$number',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: dim.withValues(alpha: 0.62),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+            ],
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -602,23 +691,33 @@ class SongTile extends StatelessWidget {
                     song.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: playing ? c.accent : c.textPrimary,
+                    ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    song.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.bodyMedium?.copyWith(color: c.textSecondary),
-                  ),
+                  if (number == null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      song.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: dim.withValues(alpha: 0.68),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
             const SizedBox(width: 12),
             Text(
               formatDuration(song.duration),
-              style: t.bodyMedium?.copyWith(
-                color: c.textSecondary,
+              style: TextStyle(
+                fontSize: 13,
+                color: dim.withValues(alpha: 0.62),
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),

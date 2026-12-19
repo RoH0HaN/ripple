@@ -19,9 +19,27 @@ class RippleApp extends ConsumerWidget {
       theme: RippleTheme.light(settings.accent),
       darkTheme: RippleTheme.dark(settings.accent),
       themeMode: settings.themeMode,
+      // iOS-style scrolling everywhere: lists bounce at the ends instead of
+      // Android's stretch effect, which bent the glass cards out of shape.
+      scrollBehavior: const _RippleScrollBehavior(),
       home: const _StartGate(),
     );
   }
+}
+
+class _RippleScrollBehavior extends MaterialScrollBehavior {
+  const _RippleScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child; // no stretch / glow: the bounce is the feedback
 }
 
 /// Shows Welcome until music access is granted, then the app.

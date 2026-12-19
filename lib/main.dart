@@ -2,6 +2,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'app.dart';
 import 'core/database/app_database.dart';
@@ -15,6 +16,9 @@ import 'firebase_options.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // Liquid glass: shaders load when first used (it skips the eager
+  // pre-warm on Android on purpose, so start-up isn't slowed down).
+  await LiquidGlassWidgets.initialize();
 
   final db = AppDatabase();
   final settings = await AppSettings.load(db);
@@ -30,13 +34,21 @@ Future<void> main() async {
   );
 
   runApp(
-    ProviderScope(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
-        audioHandlerProvider.overrideWithValue(handler),
-        initialSettingsProvider.overrideWithValue(settings),
-      ],
-      child: const RippleApp(),
+    LiquidGlassWidgets.wrap(
+      // Follow our own Light / Dark / System setting, not just the phone's.
+      brightnessResolver: Theme.maybeBrightnessOf,
+      // adaptiveQuality is OFF on purpose. It benchmarks the phone at every
+      // launch and, on a slow debug build (or a warm phone while recording),
+      // quietly drops to plain frosted glass, which is why the liquid look
+      // came and went. Premium glass is now always on.
+      child: ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          audioHandlerProvider.overrideWithValue(handler),
+          initialSettingsProvider.overrideWithValue(settings),
+        ],
+        child: const RippleApp(),
+      ),
     ),
   );
 }

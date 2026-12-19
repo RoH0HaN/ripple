@@ -9,6 +9,8 @@ import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/slide_up_route.dart';
 import '../../core/database/database_provider.dart';
+import '../../core/utils/format.dart';
+import '../../core/widgets/surfaces.dart';
 import '../player/glow_providers.dart';
 import '../player/player_providers.dart';
 import 'data/lyrics.dart';
@@ -37,6 +39,11 @@ class LyricsScreen extends ConsumerWidget {
                     ? const _Message('No lyrics for this song')
                     : _LyricsBody(key: ValueKey(id), songId: id),
               ),
+              // Design: small glass player at the bottom of the lyrics.
+              const Padding(
+                padding: EdgeInsets.fromLTRB(24, 8, 24, 16),
+                child: _LyricsControls(),
+              ),
             ],
           ),
         ),
@@ -54,16 +61,15 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final t = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
       child: Row(
         children: [
           ArtworkImage(
             songId: item.extras?['songId'] as int?,
             seed: item.title,
             size: 48,
-            radius: 10,
+            radius: 12,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -74,13 +80,17 @@ class _TopBar extends StatelessWidget {
                   item.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
+                const SizedBox(height: 2),
                 Text(
                   item.artist ?? '',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: t.bodyMedium?.copyWith(color: c.textSecondary),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: c.textPrimary.withValues(alpha: 0.75),
+                  ),
                 ),
               ],
             ),
@@ -88,6 +98,7 @@ class _TopBar extends StatelessWidget {
           GestureDetector(
             onTap: () => Navigator.of(context).pop(),
             child: Glass(
+              liquid: true,
               radius: 22,
               child: SizedBox(
                 width: 44,
@@ -209,20 +220,12 @@ class _AccessCard extends ConsumerWidget {
                 style: t.bodyMedium?.copyWith(color: c.textSecondary),
               ),
               const SizedBox(height: 18),
-              GestureDetector(
+              // Solid button, not glass: glass inside glass flickers.
+              PrimaryButton(
+                label: 'Allow access',
+                height: 46,
+                radius: 23,
                 onTap: () => ref.read(fileAccessProvider.notifier).request(),
-                child: Glass(
-                  strong: true,
-                  radius: 20,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 22,
-                    vertical: 11,
-                  ),
-                  child: Text(
-                    'Allow access',
-                    style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ),
               ),
             ],
           ),
@@ -319,7 +322,8 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
                     key: _keys[i],
                     line: lyrics.lines[i],
                     synced: lyrics.synced,
-                    active: i == index,
+                    // Before the first line, the first line counts as "next".
+                    offset: i - (index < 0 ? -1 : index),
                     position: pos,
                     onTap: lyrics.synced
                         ? () => ref
@@ -351,25 +355,42 @@ class _LineTile extends StatelessWidget {
     super.key,
     required this.line,
     required this.synced,
-    required this.active,
+    required this.offset,
     required this.position,
     required this.onTap,
   });
 
   final LyricLine line;
   final bool synced;
-  final bool active;
+
+  /// 0 = the line being sung, -1 = the one before, 1 = the next one…
+  final int offset;
   final Duration position;
   final VoidCallback? onTap;
+
+  bool get active => offset == 0;
+
+  /// Design: sung lines 40%, current 100% (with a soft glow), next 55%,
+  /// lines further ahead 32%.
+  double get _opacity {
+    if (!synced || active) return 1;
+    if (offset < 0) return 0.4;
+    if (offset == 1) return 0.55;
+    return 0.32;
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final style = Theme.of(context).textTheme.headlineSmall?.copyWith(
-      fontSize: 26,
-      fontWeight: FontWeight.w700,
-      height: 1.3,
+    final style = TextStyle(
+      fontSize: 28,
+      fontWeight: FontWeight.w800,
+      height: 1.2,
+      letterSpacing: -0.56,
       color: c.textPrimary,
+      shadows: active
+          ? [Shadow(color: c.textPrimary.withValues(alpha: 0.45), blurRadius: 24)]
+          : null,
     );
 
     final Widget text;
@@ -386,7 +407,7 @@ class _LineTile extends StatelessWidget {
                 style: TextStyle(
                   color: w.start <= position
                       ? c.textPrimary
-                      : c.textPrimary.withValues(alpha: 0.35),
+                      : c.textPrimary.withValues(alpha: 0.4),
                 ),
               ),
           ],
@@ -401,19 +422,122 @@ class _LineTile extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 11), // 22 px between lines
         child: AnimatedOpacity(
-          opacity: !synced || active ? 1 : 0.35,
+          opacity: _opacity,
           duration: const Duration(milliseconds: 300),
-          child: AnimatedScale(
-            scale: !synced || active ? 1 : 0.96,
-            alignment: Alignment.centerLeft,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOut,
-            child: text,
-          ),
+          child: text,
         ),
       ),
     );
   }
+}
+
+/// Glass card under the lyrics: thin progress line, time, ⏮ ⏯ ⏭, time left.
+class _LyricsControls extends ConsumerWidget {
+  const _LyricsControls();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final handler = ref.read(audioHandlerProvider);
+    final playing = ref.watch(
+      playbackStateProvider.select((s) => s.value?.playing ?? false),
+    );
+    final pos = ref.watch(positionProvider).value ?? Duration.zero;
+    final dur = ref.watch(durationProvider).value ??
+        ref.watch(currentItemProvider).value?.duration ??
+        Duration.zero;
+    final total = dur.inMilliseconds;
+    final fraction = total == 0 ? 0.0 : (pos.inMilliseconds / total).clamp(0.0, 1.0);
+    final time = TextStyle(
+      fontSize: 12,
+      color: c.textPrimary.withValues(alpha: 0.75),
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    return Glass(
+      liquid: true,
+      radius: 28,
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: SizedBox(
+              width: double.infinity, // full width (it was shrinking to the fill)
+              height: 6,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: ColoredBox(color: c.textPrimary.withValues(alpha: 0.2)),
+                  ),
+                  FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: fraction,
+                    heightFactor: 1,
+                    child: ColoredBox(color: c.textPrimary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              SizedBox(width: 52, child: Text(formatDuration(pos), style: time)),
+              const Spacer(),
+              _Tap(
+                onTap: handler.skipToPrevious,
+                child: RippleIcon(RippleIcons.previous, size: 26, color: c.textPrimary),
+              ),
+              const SizedBox(width: 18),
+              GestureDetector(
+                onTap: playing ? handler.pause : handler.play,
+                child: Inset(
+                  tone: InsetTone.raised,
+                  radius: 26,
+                  width: 52,
+                  height: 52,
+                  child: RippleIcon(
+                    playing ? RippleIcons.pause : RippleIcons.play,
+                    size: 26,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 18),
+              _Tap(
+                onTap: handler.skipToNext,
+                child: RippleIcon(RippleIcons.next, size: 26, color: c.textPrimary),
+              ),
+              const Spacer(),
+              SizedBox(
+                width: 52,
+                child: Text(
+                  '-${formatDuration(dur - pos)}',
+                  textAlign: TextAlign.right,
+                  style: time,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Tap extends StatelessWidget {
+  const _Tap({required this.onTap, required this.child});
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(width: 44, height: 44, child: Center(child: child)),
+      );
 }

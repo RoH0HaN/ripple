@@ -3,11 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/ripple_colors.dart';
+import '../../core/widgets/avatar.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/glass.dart';
+import '../../core/widgets/surfaces.dart';
+import '../together/pairing_providers.dart';
+import '../together/together_screen.dart';
 import 'auth_providers.dart';
 
-/// Top of Settings: "Sign in with Google", or who you're signed in as.
+/// Top of Settings: who you are, who you're linked with, sign in / out.
 class AccountCard extends ConsumerStatefulWidget {
   const AccountCard({super.key});
 
@@ -34,10 +38,9 @@ class _AccountCardState extends ConsumerState<AccountCard> {
   Widget build(BuildContext context) {
     final user = ref.watch(authUserProvider).value;
     final auth = ref.read(authServiceProvider);
-
     return Glass(
-      radius: 22,
-      padding: const EdgeInsets.all(16),
+      radius: 24,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: user == null
           ? _SignedOut(
               busy: _busy,
@@ -67,44 +70,30 @@ class _SignedOut extends StatelessWidget {
       children: [
         Text(
           'Listen Together',
-          style: t.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          style: t.titleMedium?.copyWith(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         const SizedBox(height: 4),
         Text(
-          'Sign in to listen in sync with someone far away. '
-          'Your music stays on your phone.',
-          style: t.bodyMedium?.copyWith(color: c.textSecondary),
+          'Sign in to listen in sync with someone far away. Your music stays on your phone.',
+          style: t.bodyMedium?.copyWith(fontSize: 13, color: c.textSecondary),
         ),
         const SizedBox(height: 14),
-        GestureDetector(
-          onTap: busy ? null : onSignIn,
-          child: Glass(
-            strong: true,
-            radius: 20,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (busy)
-                  const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                else
-                  Text(
-                    'G',
-                    style: t.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: c.accent,
-                    ),
-                  ),
-                const SizedBox(width: 10),
-                Text(
-                  'Sign in with Google',
-                  style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
-                ),
-              ],
+        PrimaryButton(
+          label: 'Continue with Google',
+          width: double.infinity,
+          height: 48,
+          radius: 24,
+          busy: busy,
+          onTap: onSignIn,
+          leading: Text(
+            'G',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: c.accent,
             ),
           ),
         ),
@@ -113,7 +102,7 @@ class _SignedOut extends StatelessWidget {
   }
 }
 
-class _SignedIn extends StatelessWidget {
+class _SignedIn extends ConsumerWidget {
   const _SignedIn({
     required this.user,
     required this.busy,
@@ -124,54 +113,119 @@ class _SignedIn extends StatelessWidget {
   final VoidCallback onSignOut;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final t = Theme.of(context).textTheme;
-    final name = user.displayName ?? 'Signed in';
-    final photo = user.photoURL;
+    final pairing = ref.watch(pairingProvider).value;
+    final name = user.displayName ?? 'You';
 
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ClipOval(
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: photo == null
-                ? ColoredBox(
-                    color: c.accent,
-                    child: Center(
-                      child: Text(
-                        name.characters.first.toUpperCase(),
-                        style: t.titleLarge?.copyWith(color: Colors.white),
-                      ),
+        // You
+        Row(
+          children: [
+            Avatar(name: name, photo: user.photoURL, size: 56),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.titleMedium?.copyWith(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
                     ),
-                  )
-                : Image.network(photo, fit: BoxFit.cover),
-          ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Signed in with Google',
+                    style: t.bodyMedium?.copyWith(
+                      fontSize: 13,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        const SizedBox(height: 12),
+        Container(height: 1, color: c.divider),
+        const SizedBox(height: 12),
+
+        // Partner
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => Navigator.of(context).push(TogetherScreen.route()),
+          child: Row(
             children: [
-              Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+              if (pairing != null)
+                Avatar(
+                  name: pairing.partner.name,
+                  photo: pairing.partner.photo,
+                  size: 28,
+                )
+              else
+                SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: Icon(
+                    Icons.link_rounded,
+                    size: 20,
+                    color: c.textSecondary,
+                  ),
+                ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  pairing == null
+                      ? 'Not linked yet'
+                      : 'Linked with ${pairing.partner.name.split(' ').first}',
+                  style: t.bodyLarge?.copyWith(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
               ),
               Text(
-                user.email ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.bodyMedium?.copyWith(color: c.textSecondary),
+                pairing == null ? 'Link' : 'Manage',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: c.accent,
+                ),
               ),
             ],
           ),
         ),
-        TextButton(
-          onPressed: busy ? null : onSignOut,
-          child: Text('Sign out', style: TextStyle(color: c.accent)),
+        const SizedBox(height: 14),
+
+        // Sign out
+        GestureDetector(
+          onTap: busy ? null : onSignOut,
+          child: Inset(
+            tone: InsetTone.danger,
+            radius: 22,
+            height: 44,
+            child: busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(
+                    'Sign out',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: dangerText(context),
+                    ),
+                  ),
+          ),
         ),
       ],
     );

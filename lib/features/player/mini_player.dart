@@ -5,9 +5,11 @@ import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/ripple_icons.dart';
+import '../../core/widgets/surfaces.dart';
 import 'now_playing_screen.dart';
 import 'player_providers.dart';
 
+/// Floating glass pill (design: 64 high, round cover, title, play/pause).
 class MiniPlayer extends ConsumerWidget {
   const MiniPlayer({super.key});
 
@@ -17,86 +19,66 @@ class MiniPlayer extends ConsumerWidget {
     if (item == null) return const SizedBox.shrink(); // nothing played yet
 
     final c = context.colors;
-    final t = Theme.of(context).textTheme;
     final handler = ref.read(audioHandlerProvider);
     final playing = ref.watch(
       playbackStateProvider.select((s) => s.value?.playing ?? false),
     );
-    final pos = ref.watch(positionProvider).value ?? Duration.zero;
-    final dur =
-        ref.watch(durationProvider).value ?? item.duration ?? Duration.zero;
-    final progress = dur.inMilliseconds == 0
-        ? 0.0
-        : (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
 
     return GestureDetector(
+      // opaque: the whole pill opens Now Playing, gaps included.
+      behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.of(context).push(NowPlayingScreen.route()),
       child: Glass(
         strong: true,
         radius: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         child: SizedBox(
-          height: 64,
-          child: Stack(
+          height: 62, // 64 minus the 1px border, top and bottom
+          child: Row(
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(
+              ArtworkImage(
+                songId: item.extras?['songId'] as int?,
+                seed: item.title,
+                size: 44,
+                radius: 22,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ArtworkImage(
-                      songId: item.extras?['songId'] as int?,
-                      seed: item.title,
-                      size: 44,
-                      radius: 22,
+                    Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            item.artist ?? '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.bodyMedium?.copyWith(
-                              color: c.textSecondary,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
+                    const SizedBox(height: 2),
+                    Text(
+                      item.artist ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: c.textPrimary.withValues(alpha: 0.72),
                       ),
-                    ),
-                    IconButton(
-                      iconSize: 30,
-                      color: c.textPrimary,
-                      icon: RippleIcon(
-                        playing ? RippleIcons.pause : RippleIcons.play,
-                      ),
-                      onPressed: playing ? handler.pause : handler.play,
                     ),
                   ],
                 ),
               ),
-              // Thin progress line at the bottom of the pill
-              Positioned(
-                left: 28,
-                right: 28,
-                bottom: 5,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(2),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 2,
-                    color: c.accent,
-                    backgroundColor: c.divider,
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: playing ? handler.pause : handler.play,
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: RippleIcon(
+                      playing ? RippleIcons.pause : RippleIcons.play,
+                      size: 24,
+                      color: c.textPrimary,
+                    ),
                   ),
                 ),
               ),
@@ -108,20 +90,34 @@ class MiniPlayer extends ConsumerWidget {
   }
 }
 
-/// Puts the mini-player at the bottom of any screen.
+/// Puts the mini-player at the bottom of a pushed screen (album, playlist…),
+/// with the design's fade behind it.
 class WithMiniPlayer extends StatelessWidget {
   const WithMiniPlayer({super.key, required this.child});
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
+    final bottom = MediaQuery.paddingOf(context).bottom;
     return Stack(
       children: [
         Positioned.fill(child: child),
         Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: EdgeFade.top(height: MediaQuery.paddingOf(context).top + 8),
+        ),
+        const Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: EdgeFade.bottom(height: 150),
+        ),
+        Positioned(
           left: 14,
           right: 14,
-          bottom: MediaQuery.paddingOf(context).bottom + 12,
+          bottom: bottom + 16,
           child: const MiniPlayer(),
         ),
       ],

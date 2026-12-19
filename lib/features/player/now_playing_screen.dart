@@ -3,22 +3,26 @@ import 'dart:math' as math;
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:ripple/core/widgets/slide_up_route.dart';
 
+import '../../core/database/database_provider.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
-import '../../core/database/database_provider.dart';
 import '../../core/widgets/ripple_icons.dart';
+import '../../core/widgets/slide_up_route.dart';
 import '../library/library_providers.dart';
 import '../library/song_options_sheet.dart';
 import '../lyrics/lyrics_screen.dart';
+import '../together/together_screen.dart';
+import 'glow_providers.dart';
 import 'player_providers.dart';
 import 'queue_screen.dart';
-import 'glow_providers.dart';
 
+/// Now Playing, following the design: glass top bar, 320 px cover,
+/// title + glass heart, glowing seek bar, controls, and a glass dock
+/// (Lyrics · Together · Up Next) at the bottom.
 class NowPlayingScreen extends ConsumerWidget {
   const NowPlayingScreen({super.key});
 
@@ -34,23 +38,27 @@ class NowPlayingScreen extends ConsumerWidget {
     final state = ref.watch(playbackStateProvider).value;
     if (item == null) return const Scaffold();
 
+    final songId = item.extras?['songId'] as int?;
     final playing = state?.playing ?? false;
     final shuffle = state?.shuffleMode == AudioServiceShuffleMode.all;
     final repeat = state?.repeatMode ?? AudioServiceRepeatMode.none;
-    final coverSize = math.min(MediaQuery.sizeOf(context).width - 48, 330.0);
+    final size = MediaQuery.sizeOf(context);
+    // 320 on a normal phone; smaller on short screens so everything fits.
+    final coverSize = math.min(math.min(size.width - 48, 320.0), size.height * 0.4);
+    final idle = c.textPrimary.withValues(alpha: 0.75);
 
     return Scaffold(
       body: GlowBackground(
         glows: ref.watch(appGlowsProvider),
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
             child: Column(
               children: [
-                // Top bar
+                // ---- Top bar
                 Row(
                   children: [
-                    _GlassIconButton(
+                    GlassCircleButton(
                       icon: RippleIcons.chevronDown,
                       onTap: () => Navigator.of(context).pop(),
                     ),
@@ -59,27 +67,26 @@ class NowPlayingScreen extends ConsumerWidget {
                         children: [
                           Text(
                             'PLAYING FROM',
-                            style: t.labelSmall?.copyWith(
-                              color: c.textSecondary,
+                            style: TextStyle(
+                              fontSize: 11,
+                              letterSpacing: 0.9,
+                              color: c.textPrimary.withValues(alpha: 0.7),
                             ),
                           ),
                           const SizedBox(height: 2),
-                          Text(
+                          const Text(
                             'Library',
-                            style: t.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                           ),
                         ],
                       ),
                     ),
-                    _GlassIconButton(
+                    GlassCircleButton(
                       icon: RippleIcons.more,
                       onTap: () {
-                        final id = item.extras?['songId'] as int?;
-                        final song = id == null
+                        final song = songId == null
                             ? null
-                            : ref.read(songsByIdProvider)[id];
+                            : ref.read(songsByIdProvider)[songId];
                         if (song != null) showSongOptions(context, ref, song);
                       },
                     ),
@@ -87,20 +94,20 @@ class NowPlayingScreen extends ConsumerWidget {
                 ),
                 const Spacer(),
 
-                // Artwork
+                // ---- Cover
                 DecoratedBox(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(30),
                     boxShadow: const [
                       BoxShadow(
-                        color: Color(0x59000000),
-                        blurRadius: 50,
-                        offset: Offset(0, 26),
+                        color: Color(0x73000000),
+                        blurRadius: 60,
+                        offset: Offset(0, 30),
                       ),
                     ],
                   ),
                   child: ArtworkImage(
-                    songId: item.extras?['songId'] as int?,
+                    songId: songId,
                     seed: item.title,
                     size: coverSize,
                     radius: 30,
@@ -109,7 +116,7 @@ class NowPlayingScreen extends ConsumerWidget {
                 ),
                 const Spacer(),
 
-                // Title + artist + heart
+                // ---- Title + artist + heart
                 Row(
                   children: [
                     Expanded(
@@ -127,130 +134,119 @@ class NowPlayingScreen extends ConsumerWidget {
                             item.artist ?? '',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: t.bodyLarge?.copyWith(
-                              color: c.textSecondary,
+                            style: TextStyle(
                               fontSize: 16,
+                              color: c.textPrimary.withValues(alpha: 0.72),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    Builder(
-                      builder: (context) {
-                        final songId = item.extras?['songId'] as int?;
-                        final isFav =
-                            songId != null &&
-                            (ref.watch(favouriteIdsProvider).value ?? const [])
-                                .contains(songId);
-                        return IconButton(
-                          iconSize: 28,
-                          icon: RippleIcon(
-                            isFav ? RippleIcons.heartFilled : RippleIcons.heart,
-                            color: isFav ? c.accent : c.textSecondary,
-                          ),
-                          onPressed: songId == null
-                              ? null
-                              : () => ref
-                                    .read(databaseProvider)
-                                    .toggleFavourite(songId),
-                        );
-                      },
-                    ),
+                    const SizedBox(width: 12),
+                    _HeartButton(songId: songId),
                   ],
                 ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _PillButton(
-                      icon: Icon(
-                        Icons.lyrics_rounded,
-                        size: 20,
-                        color: c.textPrimary,
-                      ),
-                      label: 'Lyrics',
-                      onTap: () =>
-                          Navigator.of(context).push(LyricsScreen.route()),
-                    ),
-                    const SizedBox(width: 10),
-                    _PillButton(
-                      icon: RippleIcon(
-                        RippleIcons.upNext,
-                        size: 20,
-                        color: c.textPrimary,
-                      ),
-                      label: 'Up Next',
-                      onTap: () =>
-                          Navigator.of(context).push(QueueScreen.route()),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                const _SeekBar(),
-                const SizedBox(height: 12),
+                const SizedBox(height: 22),
+                _SeekBar(songId: songId),
+                const SizedBox(height: 22),
 
-                // Controls
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    IconButton(
-                      icon: RippleIcon(
-                        RippleIcons.shuffle,
-                        color: shuffle ? c.accent : c.textSecondary,
+                // ---- Controls
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _PlainButton(
+                        size: 44,
+                        onTap: () => handler.setShuffleMode(
+                          shuffle
+                              ? AudioServiceShuffleMode.none
+                              : AudioServiceShuffleMode.all,
+                        ),
+                        child: RippleIcon(
+                          RippleIcons.shuffle,
+                          size: 22,
+                          color: shuffle ? c.accent : idle,
+                        ),
                       ),
-                      onPressed: () => handler.setShuffleMode(
-                        shuffle
-                            ? AudioServiceShuffleMode.none
-                            : AudioServiceShuffleMode.all,
+                      _PlainButton(
+                        size: 56,
+                        onTap: handler.skipToPrevious,
+                        child: RippleIcon(RippleIcons.previous, size: 30, color: c.textPrimary),
                       ),
-                    ),
-                    IconButton(
-                      iconSize: 42,
-                      color: c.textPrimary,
-                      icon: const RippleIcon(RippleIcons.previous),
-                      onPressed: handler.skipToPrevious,
-                    ),
-                    GestureDetector(
-                      onTap: playing ? handler.pause : handler.play,
-                      child: Glass(
-                        strong: true,
-                        radius: 40,
-                        child: SizedBox(
-                          width: 80,
-                          height: 80,
-                          child: RippleIcon(
-                            playing ? RippleIcons.pause : RippleIcons.play,
-                            size: 42,
-                            color: c.textPrimary,
+                      GestureDetector(
+                        onTap: playing ? handler.pause : handler.play,
+                        child: Glass(
+                          strong: true,
+                          radius: 40,
+                          child: SizedBox(
+                            width: 78,
+                            height: 78,
+                            child: Center(
+                              child: RippleIcon(
+                                playing ? RippleIcons.pause : RippleIcons.play,
+                                size: 32,
+                                color: c.textPrimary,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    IconButton(
-                      iconSize: 42,
-                      color: c.textPrimary,
-                      icon: const RippleIcon(RippleIcons.next),
-                      onPressed: handler.skipToNext,
-                    ),
-                    IconButton(
-                      icon: RippleIcon(
-                        repeat == AudioServiceRepeatMode.one
-                            ? RippleIcons.repeatOne
-                            : RippleIcons.repeat,
-                        color: repeat == AudioServiceRepeatMode.none
-                            ? c.textSecondary
-                            : c.accent,
+                      _PlainButton(
+                        size: 56,
+                        onTap: handler.skipToNext,
+                        child: RippleIcon(RippleIcons.next, size: 30, color: c.textPrimary),
                       ),
-                      // off → all → one → off
-                      onPressed: () => handler.setRepeatMode(switch (repeat) {
-                        AudioServiceRepeatMode.none =>
-                          AudioServiceRepeatMode.all,
-                        AudioServiceRepeatMode.all =>
-                          AudioServiceRepeatMode.one,
-                        _ => AudioServiceRepeatMode.none,
-                      }),
+                      _PlainButton(
+                        size: 44,
+                        // off → all → one → off
+                        onTap: () => handler.setRepeatMode(switch (repeat) {
+                          AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
+                          AudioServiceRepeatMode.all => AudioServiceRepeatMode.one,
+                          _ => AudioServiceRepeatMode.none,
+                        }),
+                        child: RippleIcon(
+                          repeat == AudioServiceRepeatMode.one
+                              ? RippleIcons.repeatOne
+                              : RippleIcons.repeat,
+                          size: 22,
+                          color: repeat == AudioServiceRepeatMode.none ? idle : c.accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+
+                // ---- Dock (design: glass bar, 60 high, radius 30)
+                Glass(
+                  liquid: true,
+                  radius: 30,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: SizedBox(
+                    height: 58,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _DockButton(
+                          icon: RippleIcons.lyrics,
+                          label: 'Lyrics',
+                          onTap: () => Navigator.of(context).push(LyricsScreen.route()),
+                        ),
+                        _DockButton(
+                          icon: RippleIcons.together,
+                          label: 'Listen together',
+                          size: 24,
+                          onTap: () => Navigator.of(context).push(TogetherScreen.route()),
+                        ),
+                        _DockButton(
+                          icon: RippleIcons.upNext,
+                          label: 'Up next',
+                          onTap: () => Navigator.of(context).push(QueueScreen.route()),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -261,128 +257,274 @@ class NowPlayingScreen extends ConsumerWidget {
   }
 }
 
-class _GlassIconButton extends StatelessWidget {
-  const _GlassIconButton({required this.icon, required this.onTap});
+/// 44 px round glass button (back, close, ⋯). Used on several screens.
+class GlassCircleButton extends StatelessWidget {
+  const GlassCircleButton({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.size = 44,
+    this.iconSize = 22,
+  });
   final RippleIconData icon;
   final VoidCallback onTap;
+  final double size;
+  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
       child: Glass(
-        radius: 22,
+        liquid: true,
+        radius: size / 2,
         child: SizedBox(
-          width: 44,
-          height: 44,
-          child: RippleIcon(icon, color: context.colors.textPrimary),
+          width: size,
+          height: size,
+          child: Center(
+            child: RippleIcon(icon, size: iconSize, color: context.colors.textPrimary),
+          ),
         ),
       ),
     );
   }
 }
 
-/// Seek bar. While dragging, it shows your finger's position instead of
-/// the player's, so it doesn't jump back and forth.
+class _PlainButton extends StatelessWidget {
+  const _PlainButton({required this.size, required this.onTap, required this.child});
+  final double size;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(width: size, height: size, child: Center(child: child)),
+      );
+}
+
+class _DockButton extends StatelessWidget {
+  const _DockButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.size = 22,
+  });
+  final RippleIconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              child: RippleIcon(icon, size: size, color: context.colors.textPrimary),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Heart in a 48 px glass circle (design). Filled when it's a favourite.
+class _HeartButton extends ConsumerWidget {
+  const _HeartButton({required this.songId});
+  final int? songId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final id = songId;
+    final isFav = id != null &&
+        (ref.watch(favouriteIdsProvider).value ?? const []).contains(id);
+    return Semantics(
+      button: true,
+      label: isFav ? 'Remove from favourites' : 'Add to favourites',
+      child: GestureDetector(
+        onTap: id == null ? null : () => ref.read(databaseProvider).toggleFavourite(id),
+        child: Glass(
+          liquid: true,
+          radius: 24,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              child: RippleIcon(
+                isFav ? RippleIcons.heartFilled : RippleIcons.heart,
+                size: 22,
+                color: c.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Seek bar from the design: an 8 px glass groove, accent fill that glows,
+/// 18 px white knob. Times left/right, file format in the middle.
+/// While dragging it follows your finger, so it never jumps back and forth.
 class _SeekBar extends ConsumerStatefulWidget {
-  const _SeekBar();
+  const _SeekBar({required this.songId});
+  final int? songId;
 
   @override
   ConsumerState<_SeekBar> createState() => _SeekBarState();
 }
 
 class _SeekBarState extends ConsumerState<_SeekBar> {
-  double? _dragMs;
+  double? _drag; // 0..1 while the finger is down
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final t = Theme.of(context).textTheme;
     final pos = ref.watch(positionProvider).value ?? Duration.zero;
-    final dur =
-        ref.watch(durationProvider).value ??
+    final dur = ref.watch(durationProvider).value ??
         ref.watch(currentItemProvider).value?.duration ??
         Duration.zero;
+    final id = widget.songId;
+    final path = id == null ? null : ref.watch(songsByIdProvider)[id]?.path;
+    final format = _format(path);
 
-    final maxMs = math.max(1, dur.inMilliseconds).toDouble();
-    final valueMs = (_dragMs ?? pos.inMilliseconds.toDouble()).clamp(
-      0.0,
-      maxMs,
+    final total = math.max(1, dur.inMilliseconds);
+    final fraction = (_drag ?? pos.inMilliseconds / total).clamp(0.0, 1.0);
+    final shown = Duration(milliseconds: (fraction * total).round());
+    final label = TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w500,
+      color: c.textPrimary.withValues(alpha: 0.7),
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
-    final shown = Duration(milliseconds: valueMs.round());
 
     return Column(
       children: [
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: 6,
-            activeTrackColor: c.accent,
-            inactiveTrackColor: c.divider,
-            thumbColor: Colors.white,
-            overlayShape: SliderComponentShape.noOverlay,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 9),
-          ),
-          child: Slider(
-            value: valueMs,
-            max: maxMs,
-            onChanged: (v) => setState(() => _dragMs = v),
-            onChangeEnd: (v) {
-              ref
-                  .read(audioHandlerProvider)
-                  .seek(Duration(milliseconds: v.round()));
-              setState(() => _dragMs = null);
-            },
-          ),
+        LayoutBuilder(
+          builder: (context, box) {
+            double at(Offset local) => (local.dx / box.maxWidth).clamp(0.0, 1.0);
+            void seekTo(double f) => ref
+                .read(audioHandlerProvider)
+                .seek(Duration(milliseconds: (f * total).round()));
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (d) => seekTo(at(d.localPosition)),
+              onHorizontalDragStart: (d) => setState(() => _drag = at(d.localPosition)),
+              onHorizontalDragUpdate: (d) => setState(() => _drag = at(d.localPosition)),
+              onHorizontalDragEnd: (_) {
+                final f = _drag;
+                if (f != null) seekTo(f);
+                setState(() => _drag = null);
+              },
+              onHorizontalDragCancel: () => setState(() => _drag = null),
+              child: SizedBox(
+                // Full width! Without it the bar was 0 px wide, and painting it
+                // crashed, which also hid the shuffle/previous buttons and times.
+                width: double.infinity,
+                height: 28, // taller than it looks, so it's easy to grab
+                child: CustomPaint(
+                  painter: _SeekPainter(
+                    fraction: fraction,
+                    accent: c.accent,
+                    groove: c.glass,
+                    edge: c.glassEdge,
+                    dragging: _drag != null,
+                  ),
+                ),
+              ),
+            );
+          },
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              formatDuration(shown),
-              style: t.bodyMedium?.copyWith(color: c.textSecondary),
-            ),
-            Text(
-              '-${formatDuration(dur - shown)}',
-              style: t.bodyMedium?.copyWith(color: c.textSecondary),
+            Expanded(child: Text(formatDuration(shown), style: label)),
+            Text(format, style: label),
+            Expanded(
+              child: Text(
+                '-${formatDuration(dur - shown)}',
+                textAlign: TextAlign.right,
+                style: label,
+              ),
             ),
           ],
         ),
       ],
     );
   }
+
+  /// "/Music/song.opus" → "OPUS" (real info, like the design's "FLAC · 24-bit").
+  static String _format(String? path) {
+    if (path == null) return '';
+    final dot = path.lastIndexOf('.');
+    if (dot < 0 || dot < path.lastIndexOf('/')) return '';
+    return path.substring(dot + 1).toUpperCase();
+  }
 }
 
-class _PillButton extends StatelessWidget {
-  const _PillButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
+class _SeekPainter extends CustomPainter {
+  _SeekPainter({
+    required this.fraction,
+    required this.accent,
+    required this.groove,
+    required this.edge,
+    required this.dragging,
   });
-  final Widget icon;
-  final String label;
-  final VoidCallback onTap;
+  final double fraction;
+  final Color accent;
+  final Color groove;
+  final Color edge;
+  final bool dragging;
 
   @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Glass(
-        radius: 22,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            icon,
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.bodyLarge
-                  ?.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
-      ),
+  void paint(Canvas canvas, Size size) {
+    const h = 8.0;
+    final top = (size.height - h) / 2;
+    final track = RRect.fromLTRBR(0, top, size.width, top + h, const Radius.circular(4));
+    canvas.drawRRect(track, Paint()..color = groove);
+    canvas.drawRRect(
+      track,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = edge,
     );
+
+    final x = size.width * fraction;
+    final fill = RRect.fromLTRBR(0, top, x, top + h, const Radius.circular(4));
+    // Glow: the design's "box-shadow: 0 0 12px accent".
+    canvas.drawRRect(
+      fill,
+      Paint()
+        ..color = accent.withValues(alpha: 0.8)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+    );
+    canvas.drawRRect(fill, Paint()..color = accent);
+
+    if (size.width < 18) return; // too narrow to draw a knob
+    final knob = Offset(x.clamp(9.0, size.width - 9.0), size.height / 2);
+    final r = dragging ? 11.0 : 9.0;
+    canvas.drawCircle(
+      knob.translate(0, 2),
+      r,
+      Paint()
+        ..color = const Color(0x66000000)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
+    canvas.drawCircle(knob, r, Paint()..color = Colors.white);
   }
+
+  @override
+  bool shouldRepaint(_SeekPainter old) =>
+      old.fraction != fraction ||
+      old.accent != accent ||
+      old.dragging != dragging ||
+      old.groove != groove;
 }

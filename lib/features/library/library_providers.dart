@@ -158,9 +158,11 @@ final continueListeningProvider =
       });
     });
 
-/// Runs once when the songs are loaded: puts last session's queue back.
+/// Runs ONCE when the songs first load: puts last session's queue back.
+/// ref.read (not watch): a rescan or the "Hide short audio" switch must not
+/// run it again, or it would reset whatever is playing.
 final sessionRestoreProvider = FutureProvider<void>((ref) async {
-  final songs = await ref.watch(songsProvider.future);
+  final songs = await ref.read(songsProvider.future);
   await ref.read(audioHandlerProvider).restoreLastSession(songs);
 });
 

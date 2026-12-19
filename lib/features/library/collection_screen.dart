@@ -25,6 +25,7 @@ class CollectionScreen extends ConsumerWidget {
     this.topAction,
     this.extraActions,
     this.coverSongId,
+    this.numbered = false,
   });
 
   final int? coverSongId;
@@ -32,6 +33,9 @@ class CollectionScreen extends ConsumerWidget {
   final String subtitle;
   final List<Song> songs;
   final bool round;
+
+  /// Albums: numbered rows without covers (design).
+  final bool numbered;
 
   /// Optional button top-right (playlists use it for ⋯).
   final Widget? topAction;
@@ -45,6 +49,7 @@ class CollectionScreen extends ConsumerWidget {
     required List<Song> songs,
     int? coverSongId,
     bool round = false,
+    bool numbered = false,
   }) => MaterialPageRoute(
     builder: (_) => CollectionScreen(
       coverSongId: coverSongId,
@@ -52,6 +57,7 @@ class CollectionScreen extends ConsumerWidget {
       subtitle: subtitle,
       songs: songs,
       round: round,
+      numbered: numbered,
     ),
   );
 
@@ -60,17 +66,17 @@ class CollectionScreen extends ConsumerWidget {
     final c = context.colors;
     final t = Theme.of(context).textTheme;
     final handler = ref.read(audioHandlerProvider);
-    final cover = math.min(MediaQuery.sizeOf(context).width * 0.56, 230.0);
+    final cover = math.min(MediaQuery.sizeOf(context).width * 0.56, 220.0);
+    final top = MediaQuery.paddingOf(context).top;
 
     return Scaffold(
       body: GlowBackground(
         child: WithMiniPlayer(
-          child: SafeArea(
-            bottom: false,
-            child: CustomScrollView(
+          // No SafeArea: the page scrolls under the status bar and fades there.
+          child: CustomScrollView(
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  padding: EdgeInsets.fromLTRB(20, top + 8, 20, 12),
                   sliver: SliverToBoxAdapter(
                     child: Column(
                       children: [
@@ -79,6 +85,7 @@ class CollectionScreen extends ConsumerWidget {
                             GestureDetector(
                               onTap: () => Navigator.of(context).pop(),
                               child: Glass(
+                                liquid: true,
                                 radius: 22,
                                 child: SizedBox(
                                   width: 44,
@@ -97,14 +104,26 @@ class CollectionScreen extends ConsumerWidget {
                             ?topAction,
                           ],
                         ),
-                        const SizedBox(height: 8),
-                        ArtworkImage(
+                        const SizedBox(height: 14),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(round ? cover / 2 : 28),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x80000000),
+                                blurRadius: 50,
+                                offset: Offset(0, 26),
+                              ),
+                            ],
+                          ),
+                          child: ArtworkImage(
                           songId: coverSongId,
                           seed: title,
                           size: cover,
                           radius: round ? cover / 2 : 28,
+                          ),
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 20),
                         Text(
                           title,
                           textAlign: TextAlign.center,
@@ -116,9 +135,12 @@ class CollectionScreen extends ConsumerWidget {
                         Text(
                           subtitle,
                           textAlign: TextAlign.center,
-                          style: t.bodyMedium?.copyWith(color: c.textSecondary),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: c.textPrimary.withValues(alpha: 0.7),
+                          ),
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 14),
                         Row(
                           children: [
                             Expanded(
@@ -144,24 +166,43 @@ class CollectionScreen extends ConsumerWidget {
                   ),
                 ),
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    4,
+                    20,
+                    MediaQuery.paddingOf(context).bottom + 120,
+                  ),
                   sliver: SliverList.builder(
                     itemCount: songs.length,
-                    itemBuilder: (context, i) => SongTile(
-                      song: songs[i],
-                      onTap: () => handler.playSongs(songs, i),
-                      onLongPress: () => showSongOptions(
-                        context,
-                        ref,
-                        songs[i],
-                        extra: extraActions?.call(i) ?? const [],
-                      ),
-                    ),
+                    itemBuilder: (context, i) {
+                      final tile = SongTile(
+                        song: songs[i],
+                        number: numbered ? i + 1 : null,
+                        onTap: () => handler.playSongs(songs, i),
+                        onLongPress: () => showSongOptions(
+                          context,
+                          ref,
+                          songs[i],
+                          extra: extraActions?.call(i) ?? const [],
+                        ),
+                      );
+                      if (!numbered) return tile;
+                      // Album rows have a thin line between them (design).
+                      return DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              color: c.textPrimary.withValues(alpha: 0.08),
+                            ),
+                          ),
+                        ),
+                        child: tile,
+                      );
+                    },
                   ),
                 ),
               ],
             ),
-          ),
         ),
       ),
     );
