@@ -43,6 +43,16 @@ jobs:
           echo "name=$VERSION" >> "$GITHUB_OUTPUT"
           echo "code=$((MA * 10000 + MI * 100 + PA))" >> "$GITHUB_OUTPUT"
 
+      # The tag must match pubspec.yaml (scripts/release.sh keeps them
+      # together), so the app always knows its real version.
+      - name: Check version
+        run: |
+          PUBSPEC=$(grep -E '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
+          if [ "$PUBSPEC" != "${{ steps.v.outputs.name }}" ]; then
+            echo "::error::Tag is v${{ steps.v.outputs.name }} but pubspec.yaml says $PUBSPEC. Release with scripts/release.sh."
+            exit 1
+          fi
+
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -81,7 +91,7 @@ jobs:
         run: |
           PREV=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
           if [ -n "$PREV" ]; then RANGE="$PREV..$GITHUB_REF_NAME"; else RANGE="$GITHUB_REF_NAME"; fi
-          git log --no-merges --pretty='- %s' $RANGE > notes.md
+          git log --no-merges --pretty='- %s' $RANGE | grep -v -E '^- Release v' > notes.md || true
           cat notes.md
 
       - name: Name the APK
