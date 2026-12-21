@@ -12,6 +12,7 @@ Play your own music in an iOS-style liquid glass interface. Then start a session
 [![Downloads](https://img.shields.io/github/downloads/RoH0HaN/ripple/total?style=flat-square&color=7fe7d6)](https://github.com/RoH0HaN/ripple/releases)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white)
 ![Flutter](https://img.shields.io/badge/Flutter-3.50-02569b?style=flat-square&logo=flutter&logoColor=white)
+![All rights reserved](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey?style=flat-square)
 
 [**Download the latest APK**](https://github.com/RoH0HaN/ripple/releases/latest) · [Features](#features) · [Listen Together](#listen-together) · [Build it yourself](#build-from-source)
 
@@ -114,6 +115,8 @@ flutter pub get
 flutter run
 ```
 
+> These steps are for the author and approved contributors. The code is not licensed for reuse; see [License](#license).
+
 Your build will work as a music player straight away. For **Listen Together** in your own build, you need your own backend:
 
 1. **Firebase.** Create a project and add an Android app with the package name from `android/app/build.gradle.kts`. Replace `android/app/google-services.json` with yours. Turn on **Google sign-in** and **Firestore**, then deploy the rules with `firebase deploy --only firestore:rules`.
@@ -150,6 +153,12 @@ This sets the version in `pubspec.yaml`, commits, tags `v1.0.6` and pushes. GitH
 - **Your music stays on your phone.** Ripple has no server that stores songs. During Listen Together, the song you're playing goes **directly to your partner's phone**, through Cloudflare's relay only when needed. On their phone it's kept only in temporary files, which are cleared when the next song arrives or a new session starts.
 - **What Firebase stores:** your name, email and photo from Google sign-in, who you're linked with, and short-lived session details. **What the Worker stores:** your Premium status and any promo codes you've used.
 - Song titles are sent to [LRCLIB](https://lrclib.net) only to look up lyrics.
+
+## License
+
+**© 2026 Rohan Debnath. All rights reserved.**
+
+The code is public so you can read how Ripple works. It is **not** open source: you may not copy, modify, reuse or redistribute it, or build other apps from it, without written permission. You're welcome to install and use the official app from [Releases](https://github.com/RoH0HaN/ripple/releases). See [LICENSE](LICENSE).
 
 <div align="center">
 <br />
