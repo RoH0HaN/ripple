@@ -16,6 +16,7 @@ import '../../core/widgets/slide_up_route.dart';
 import '../../core/widgets/surfaces.dart';
 import '../auth/auth_providers.dart';
 import '../home/home_shell.dart';
+import '../library/song_options_sheet.dart';
 import '../player/glow_providers.dart';
 import 'data/pairing_repository.dart';
 import 'data/peer_link.dart';
@@ -56,7 +57,7 @@ class TogetherScreen extends ConsumerWidget {
             },
             data: (p) => p == null
                 ? _LinkView(bottom: bottom)
-                : _PairedView(pairing: p, bottom: bottom),
+                : _PairedView(pairing: p, bottom: bottom, showTitle: asTab),
           );
     }
 
@@ -583,9 +584,14 @@ class _UpperCase extends TextInputFormatter {
 // ============================================================ linked
 
 class _PairedView extends ConsumerWidget {
-  const _PairedView({required this.pairing, required this.bottom});
+  const _PairedView({
+    required this.pairing,
+    required this.bottom,
+    this.showTitle = true,
+  });
   final Pairing pairing;
   final double bottom;
+  final bool showTitle; // the tab shows a big title; the pushed screen has its own header
 
   static const _months = [
     'Jan',
@@ -626,157 +632,132 @@ class _PairedView extends ConsumerWidget {
     final since = pairing.since;
     final partnerFirst = pairing.partner.name.split(' ').first;
 
-    return Padding(
+    // Light layout: one compact header (who you're linked with, and a •••
+    // menu for Unlink) and the live session as the main card. Fewer, flat
+    // surfaces, so switching to this tab is instant.
+    return SingleChildScrollView(
+      primary: false,
       padding: EdgeInsets.fromLTRB(20, 4, 20, bottom),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (showTitle) ...[
+            Text('Together', style: Theme.of(context).textTheme.headlineLarge),
+            const SizedBox(height: 16),
+          ],
+
           // ---- The two of you
           Glass(
-            radius: 30,
-            child: SizedBox(
-              height: 210,
-              child: Stack(
-                children: [
-                  const Positioned(
-                    top: 3,
-                    left: 0,
-                    right: 0,
-                    child: Center(child: RippleRings(size: 150, dot: false)),
+            radius: 26,
+            padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+            child: Row(
+              children: [
+                // Your photos, overlapping
+                SizedBox(
+                  width: 82,
+                  height: 50,
+                  child: Stack(
+                    children: [
+                      _Ringed(child: Avatar(name: me?.displayName ?? 'You', photo: me?.photoURL, size: 46)),
+                      Positioned(
+                        left: 32,
+                        child: _Ringed(
+                          child: Avatar(
+                            name: pairing.partner.name,
+                            photo: pairing.partner.photo,
+                            size: 46,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  Positioned(
-                    left: 28,
-                    top: 34,
-                    child: _Person(
-                      name: me?.displayName ?? 'You',
-                      photo: me?.photoURL,
-                      label: 'You',
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'You & $partnerFirst',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              since == null
+                                  ? 'Linked'
+                                  : 'Linked since ${since.day} ${_months[since.month - 1]}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13, color: c.textSecondary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                // ••• → Unlink (rarely used, so it doesn't need a big button)
+                Builder(
+                  builder: (button) => GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => showActionSheet(
+                      context,
+                      title: 'Linked with ${pairing.partner.name}',
+                      actions: [
+                        sheetAction(
+                          RippleIcons.link,
+                          'Unlink',
+                          () => _unlink(context, ref),
+                          destructive: true,
+                        ),
+                      ],
                     ),
-                  ),
-                  Positioned(
-                    right: 28,
-                    top: 34,
-                    child: _Person(
-                      name: pairing.partner.name,
-                      photo: pairing.partner.photo,
-                      label: partnerFirst,
-                    ),
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 18,
-                    child: Center(
-                      child: _StatusPill(
-                        since == null
-                            ? 'Linked'
-                            : 'Linked since ${since.day} ${_months[since.month - 1]}',
+                    child: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: Icon(RippleIcons.more, size: 22, color: c.textSecondary),
                       ),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 14),
 
-          // ---- Start / join / connected
+          // ---- Start / join / connected: the main card
           PopIn(index: 1, child: _SessionCard(partnerFirst: partnerFirst)),
-
-          const Spacer(),
-          GestureDetector(
-            onTap: () => _unlink(context, ref),
-            child: Inset(
-              tone: InsetTone.danger,
-              radius: 27,
-              height: 54,
-              width: double.infinity,
-              child: Text(
-                'Unlink',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: dangerText(context),
-                ),
-              ),
-            ),
-          ),
         ],
       ),
     );
   }
 }
 
-class _Person extends StatelessWidget {
-  const _Person({required this.name, required this.photo, required this.label});
-  final String name;
-  final String? photo;
-  final String label;
+/// A thin ring around an avatar, so overlapping photos stay distinct.
+class _Ringed extends StatelessWidget {
+  const _Ringed({required this.child});
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 88,
-    child: Column(
-      children: [
-        DecoratedBox(
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: Color(0x4D000000),
-                blurRadius: 20,
-                offset: Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Avatar(name: name, photo: photo, size: 72),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        ),
-      ],
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(color: pageBackground(context), width: 2),
     ),
+    child: child,
   );
-}
-
-class _StatusPill extends StatelessWidget {
-  const _StatusPill(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = context.colors.accent;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: accent.withValues(alpha: 0.4)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: accent,
-              shape: BoxShape.circle,
-              boxShadow: [BoxShadow(color: accent, blurRadius: 8)],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            text,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// The Listen Together session: start, join, or see the live connection.

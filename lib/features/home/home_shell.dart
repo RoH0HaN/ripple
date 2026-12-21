@@ -247,7 +247,7 @@ class _TabBar extends StatelessWidget {
     return GlassTabBar.minimizable(
       // Same iOS 27 frosted glass as the mini-player.
       settings: frostedGlass(context, strong: true),
-      quality: GlassQuality.premium,
+      quality: GlassQuality.standard, // smooth over the scrolling list
       selectedIndex: index,
       onTabSelected: onSelect,
       minimizeController: minimize,

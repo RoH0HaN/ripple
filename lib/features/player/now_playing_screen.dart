@@ -512,25 +512,26 @@ class _SeekPainter extends CustomPainter {
 
     final x = size.width * fraction;
     final fill = RRect.fromLTRBR(0, top, x, top + h, const Radius.circular(4));
-    // Glow: the design's "box-shadow: 0 0 12px accent".
-    canvas.drawRRect(
-      fill,
-      Paint()
-        ..color = accent.withValues(alpha: 0.8)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-    );
+    // Glow: two soft halos around the fill (plain shapes, no blur filter,
+    // so redrawing on every position update costs nothing).
+    if (x > 0) {
+      canvas.drawRRect(
+        fill.inflate(5),
+        Paint()..color = accent.withValues(alpha: 0.12),
+      );
+      canvas.drawRRect(
+        fill.inflate(2.5),
+        Paint()..color = accent.withValues(alpha: 0.22),
+      );
+    }
     canvas.drawRRect(fill, Paint()..color = accent);
 
     if (size.width < 18) return; // too narrow to draw a knob
     final knob = Offset(x.clamp(9.0, size.width - 9.0), size.height / 2);
     final r = dragging ? 11.0 : 9.0;
-    canvas.drawCircle(
-      knob.translate(0, 2),
-      r,
-      Paint()
-        ..color = const Color(0x66000000)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-    );
+    // Soft shadow under the knob, as two plain circles (no blur filter).
+    canvas.drawCircle(knob.translate(0, 2), r + 2, Paint()..color = const Color(0x22000000));
+    canvas.drawCircle(knob.translate(0, 1.5), r + 0.5, Paint()..color = const Color(0x33000000));
     canvas.drawCircle(knob, r, Paint()..color = Colors.white);
   }
 

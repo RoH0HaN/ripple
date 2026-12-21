@@ -1,50 +1,67 @@
 // Ripple's server, on Cloudflare Workers.
 //
-// POST /turn → TURN relay credentials for Listen Together.
-//   Only signed-in Ripple users get them: the app sends its Firebase ID
-//   token, and we check Google's signature on it before answering.
-//   The TURN key stays here as a secret, never inside the app.
+//   POST /turn     → TURN relay credentials for Listen Together (Premium)
+//   POST /status   → this account's Premium (or its partner's)
+//   POST /redeem   → redeem a promo code  { "code": "CSE2026" }
+//   POST /admin/codes → create a promo code (needs ADMIN_TOKEN)
+//
+// Every user request carries the app's Firebase ID token, checked against
+// Google's signature. The app is public, so all decisions happen HERE:
+// Premium and promo codes live in Firestore collections that the app
+// can't read or write (no Firestore rule allows it); only this Worker can,
+// with its own service account.
+//
+// Firestore:
+//   premium/{uid}                       { until: timestamp, source: string }
+//   promoCodes/{CODE}                   { days, maxUses, uses, expiresAt, createdAt }
+//   promoCodes/{CODE}/redemptions/{uid} { at: timestamp }
+//   pairs/{uidA_uidB}                   { members: [uidA, uidB], … }  (the app's)
+//
+// Secrets (npx wrangler secret put NAME):
+//   TURN_KEY_ID, TURN_KEY_API_TOKEN   – Cloudflare TURN key
+//   FIREBASE_SERVICE_ACCOUNT          – the service account's JSON key (whole file)
+//   ADMIN_TOKEN                       – long random string, for creating codes
+//   ALLOWED_UIDS (optional)           – always allowed, comma-separated (you two)
 
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT } from 'jose';
 
-// Google's public keys for Firebase Auth ID tokens.
 const firebaseKeys = createRemoteJWKSet(
   new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'),
 );
 
-const CREDENTIAL_TTL = 6 * 60 * 60; // 6 hours
+const CREDENTIAL_TTL = 6 * 60 * 60; // relay passwords last 6 hours
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname === '/turn' && request.method === 'POST') {
-      return turnCredentials(request, env);
+    const { pathname } = new URL(request.url);
+    if (request.method !== 'POST') return json({ message: 'not found' }, 404);
+    try {
+      switch (pathname) {
+        case '/turn':
+          return await withUser(request, env, turnCredentials);
+        case '/status':
+          return await withUser(request, env, async (uid) => json(await access(uid, env)));
+        case '/redeem':
+          return await withUser(request, env, redeem);
+        case '/admin/codes':
+          return await createCode(request, env);
+        default:
+          return json({ message: 'not found' }, 404);
+      }
+    } catch (e) {
+      console.log('Error:', e.stack ?? e.message);
+      return json({ message: 'Something went wrong. Try again.' }, 500);
     }
-    return json({ error: 'not found' }, 404);
   },
 };
 
-async function turnCredentials(request, env) {
-  const uid = await signedInUser(request, env);
-  if (!uid) return json({ error: 'sign in first' }, 401);
+// ---------------------------------------------------------------- users
 
-  const res = await fetch(
-    `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ ttl: CREDENTIAL_TTL }),
-    },
-  );
-  if (!res.ok) {
-    console.log('TURN API error', res.status, await res.text());
-    return json({ error: 'relay unavailable' }, 502);
-  }
-  const data = await res.json();
-  return json({ iceServers: data.iceServers, ttl: CREDENTIAL_TTL });
+async function withUser(request, env, handler) {
+  const uid = await signedInUser(request, env);
+  if (!uid) return json({ message: 'Sign in first.' }, 401);
+  return handler(uid, env, request);
 }
 
 /** The Firebase user id if the request carries a valid ID token, else null. */
@@ -61,6 +78,284 @@ async function signedInUser(request, env) {
     console.log('Bad token:', e.message);
     return null;
   }
+}
+
+// ---------------------------------------------------------------- Premium
+
+/**
+ * Does this account get the relay? Yes if it's on ALLOWED_UIDS, has its
+ * own Premium, or its linked partner has Premium (one covers both).
+ */
+async function access(uid, env) {
+  if (allowList(env).includes(uid)) return { active: true, via: 'allowlist', until: null };
+
+  const now = Date.now();
+  const mine = await premiumUntil(uid, env);
+  if (mine > now) return { active: true, via: 'you', until: new Date(mine).toISOString() };
+
+  const partner = await partnerOf(uid, env);
+  if (partner) {
+    if (allowList(env).includes(partner)) return { active: true, via: 'partner', until: null };
+    const theirs = await premiumUntil(partner, env);
+    if (theirs > now) return { active: true, via: 'partner', until: new Date(theirs).toISOString() };
+  }
+  return { active: false, via: null, until: mine > 0 ? new Date(mine).toISOString() : null };
+}
+
+function allowList(env) {
+  return (env.ALLOWED_UIDS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+/** Premium end time in ms (0 if none). */
+async function premiumUntil(uid, env, transaction) {
+  const doc = await getDoc(env, `premium/${uid}`, transaction);
+  return doc ? timeOf(doc.fields?.until) : 0;
+}
+
+async function partnerOf(uid, env) {
+  const rows = await firestore(env, ':runQuery', {
+    structuredQuery: {
+      from: [{ collectionId: 'pairs' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'members' },
+          op: 'ARRAY_CONTAINS',
+          value: { stringValue: uid },
+        },
+      },
+      limit: 1,
+    },
+  });
+  const members = rows.find((r) => r.document)?.document.fields?.members?.arrayValue?.values ?? [];
+  return members.map((v) => v.stringValue).find((m) => m && m !== uid) ?? null;
+}
+
+// ---------------------------------------------------------------- relay
+
+async function turnCredentials(uid, env) {
+  const a = await access(uid, env);
+  if (!a.active) return json({ message: 'Long-distance mode needs Premium.' }, 403);
+
+  const res = await fetch(
+    `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ ttl: CREDENTIAL_TTL }),
+    },
+  );
+  if (!res.ok) {
+    console.log('TURN API error', res.status, await res.text());
+    return json({ message: 'Relay unavailable.' }, 502);
+  }
+  const data = await res.json();
+  return json({ iceServers: data.iceServers, ttl: CREDENTIAL_TTL });
+}
+
+// ---------------------------------------------------------------- promo codes
+
+const CODE_PATTERN = /^[A-Z0-9-]{4,32}$/;
+
+async function redeem(uid, env, request) {
+  const body = await request.json().catch(() => ({}));
+  const code = String(body.code ?? '').trim().toUpperCase();
+  if (!CODE_PATTERN.test(code)) return json({ message: 'That doesn\'t look like a promo code.' }, 400);
+
+  // Everything below is one Firestore transaction: two people redeeming
+  // the last use at the same moment can't both get it.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { transaction } = await firestore(env, ':beginTransaction', {});
+    let committed = false;
+    try {
+    const promo = await getDoc(env, `promoCodes/${code}`, transaction);
+    if (!promo) return json({ message: 'That code doesn\'t exist.' }, 404);
+
+    const f = promo.fields ?? {};
+    const days = Number(f.days?.integerValue ?? 0);
+    const maxUses = Number(f.maxUses?.integerValue ?? 0);
+    const uses = Number(f.uses?.integerValue ?? 0);
+    const now = Date.now();
+    if (timeOf(f.expiresAt) <= now) return json({ message: 'This code has expired.' }, 410);
+    if (uses >= maxUses) return json({ message: 'This code has been used up.' }, 410);
+
+    const used = await getDoc(env, `promoCodes/${code}/redemptions/${uid}`, transaction);
+    if (used) return json({ message: 'You\'ve already used this code.' }, 409);
+
+    // Adds to any Premium you still have left.
+    const start = Math.max(now, await premiumUntil(uid, env, transaction));
+    const until = new Date(start + days * DAY_MS);
+
+    const root = docRoot(env);
+    const res = await firestoreRaw(env, ':commit', {
+      transaction,
+      writes: [
+        {
+          transform: {
+            document: `${root}/promoCodes/${code}`,
+            fieldTransforms: [{ fieldPath: 'uses', increment: { integerValue: '1' } }],
+          },
+        },
+        {
+          update: {
+            name: `${root}/promoCodes/${code}/redemptions/${uid}`,
+            fields: { at: { timestampValue: new Date(now).toISOString() } },
+          },
+          currentDocument: { exists: false },
+        },
+        {
+          update: {
+            name: `${root}/premium/${uid}`,
+            fields: {
+              until: { timestampValue: until.toISOString() },
+              source: { stringValue: `promo:${code}` },
+            },
+          },
+        },
+      ],
+    });
+    committed = true; // a commit (even a failed one) ends the transaction
+    if (res.ok) {
+      console.log(`Redeemed ${code} for ${uid}, until ${until.toISOString()}`);
+      return json({ active: true, via: 'you', until: until.toISOString() });
+    }
+    if (res.status !== 409) {
+      throw new Error(`commit ${res.status}: ${await res.text()}`);
+    }
+    // 409 = someone else touched the same code at the same moment: retry.
+    } finally {
+      // Refused (expired, used up…) or failed: release the read locks now,
+      // so the code isn't blocked for everyone else.
+      if (!committed) await firestoreRaw(env, ':rollback', { transaction }).catch(() => {});
+    }
+  }
+  return json({ message: 'Busy right now. Try again.' }, 503);
+}
+
+/**
+ * Create a promo code. Only with the ADMIN_TOKEN secret (see scripts/new-code.sh).
+ * Body: { code, days, maxUses, expires: "2027-03-31" }
+ */
+async function createCode(request, env) {
+  const auth = request.headers.get('Authorization') ?? '';
+  if (!env.ADMIN_TOKEN || !(await sameSecret(auth, `Bearer ${env.ADMIN_TOKEN}`))) {
+    return json({ message: 'not found' }, 404); // don't reveal that this exists
+  }
+  const b = await request.json().catch(() => ({}));
+  const code = String(b.code ?? '').trim().toUpperCase();
+  const days = Number(b.days), maxUses = Number(b.maxUses);
+  const expires = new Date(`${b.expires}T23:59:59+05:30`);
+  if (!CODE_PATTERN.test(code)) return json({ message: 'code: 4-32 of A-Z, 0-9, -' }, 400);
+  if (!(days >= 1 && days <= 366)) return json({ message: 'days: 1-366' }, 400);
+  if (!(maxUses >= 1 && maxUses <= 10000)) return json({ message: 'maxUses: 1-10000' }, 400);
+  if (isNaN(expires) || expires <= new Date()) return json({ message: 'expires: a future date, YYYY-MM-DD' }, 400);
+
+  const res = await firestoreRaw(env, ':commit', {
+    writes: [
+      {
+        update: {
+          name: `${docRoot(env)}/promoCodes/${code}`,
+          fields: {
+            days: { integerValue: String(days) },
+            maxUses: { integerValue: String(maxUses) },
+            uses: { integerValue: '0' },
+            expiresAt: { timestampValue: expires.toISOString() },
+            createdAt: { timestampValue: new Date().toISOString() },
+          },
+        },
+        currentDocument: { exists: false }, // never overwrite an existing code
+      },
+    ],
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    if (/already.?exists/i.test(text) || res.status === 409) {
+      return json({ message: `${code} already exists` }, 409);
+    }
+    throw new Error(`create code ${res.status}: ${text}`);
+  }
+  return json({ code, days, maxUses, expires: expires.toISOString() });
+}
+
+/** Compares two strings without leaking where they differ (timing). */
+async function sameSecret(a, b) {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b)),
+  ]);
+  return crypto.subtle.timingSafeEqual(ha, hb);
+}
+
+// ---------------------------------------------------------------- Firestore (REST)
+
+function docRoot(env) {
+  return `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+}
+
+function timeOf(value) {
+  return value?.timestampValue ? Date.parse(value.timestampValue) : 0;
+}
+
+/** A document's JSON, or null if it doesn't exist. */
+async function getDoc(env, path, transaction) {
+  const url = new URL(`https://firestore.googleapis.com/v1/${docRoot(env)}/${path}`);
+  if (transaction) url.searchParams.set('transaction', transaction);
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${await googleToken(env)}` } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`get ${path} ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+async function firestoreRaw(env, action, body) {
+  return fetch(`https://firestore.googleapis.com/v1/${docRoot(env)}${action}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${await googleToken(env)}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+async function firestore(env, action, body) {
+  const res = await firestoreRaw(env, action, body);
+  if (!res.ok) throw new Error(`${action} ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+// The service account's access token, reused until it's about to expire.
+let cachedToken = null;
+
+async function googleToken(env) {
+  const now = Math.floor(Date.now() / 1000);
+  if (cachedToken && cachedToken.exp - 60 > now) return cachedToken.token;
+
+  const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+  const key = await importPKCS8(sa.private_key, 'RS256');
+  const assertion = await new SignJWT({ scope: 'https://www.googleapis.com/auth/datastore' })
+    .setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid: sa.private_key_id })
+    .setIssuer(sa.client_email)
+    .setSubject(sa.client_email)
+    .setAudience('https://oauth2.googleapis.com/token')
+    .setIssuedAt(now)
+    .setExpirationTime(now + 3600)
+    .sign(key);
+
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  });
+  if (!res.ok) throw new Error(`Google token ${res.status}: ${await res.text()}`);
+  const t = await res.json();
+  cachedToken = { token: t.access_token, exp: now + t.expires_in };
+  return t.access_token;
 }
 
 function json(body, status = 200) {

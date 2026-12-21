@@ -18,11 +18,19 @@ enum LinkStatus { idle, waiting, connecting, connected, failed }
 /// network addresses ("ICE candidates") to two small sub-collections.
 /// Once connected, all data goes straight between the phones.
 class PeerLink {
-  PeerLink({required this.db, required this.pairId, required this.myUid});
+  PeerLink({
+    required this.db,
+    required this.pairId,
+    required this.myUid,
+    this.useRelay = true,
+  });
 
   final FirebaseFirestore db;
   final String pairId;
   final String myUid;
+
+  /// "Long-distance mode" in Settings: may use the TURN relay.
+  final bool useRelay;
 
   /// UI listens to these.
   final status = ValueNotifier<LinkStatus>(LinkStatus.idle);
@@ -49,6 +57,18 @@ class PeerLink {
   final _pending = <RTCIceCandidate>[]; // candidates that arrived too early
   bool _remoteSet = false;
   Timer? _ping;
+  Timer? _connectTimeout;
+
+  /// If the phones can't reach each other in time (no relay, strict
+  /// network), give up and show "Try again" instead of spinning forever.
+  void _startConnectTimeout() {
+    _connectTimeout?.cancel();
+    _connectTimeout = Timer(const Duration(seconds: 30), () {
+      if (_closed || status.value != LinkStatus.connecting) return;
+      debugPrint('Together: no connection after 30 s, giving up');
+      status.value = LinkStatus.failed;
+    });
+  }
   bool _closed = false;
 
   DocumentReference<Map<String, dynamic>> get _doc =>
@@ -82,6 +102,7 @@ class PeerLink {
         final answer = snap.data()?['answer'];
         if (answer is Map && !_remoteSet && !_closed) {
           status.value = LinkStatus.connecting;
+          _startConnectTimeout();
           await pc.setRemoteDescription(
             RTCSessionDescription(answer['sdp'] as String?, answer['type'] as String?),
           );
@@ -101,6 +122,7 @@ class PeerLink {
     final offer = snap.data()?['offer'];
     if (offer is! Map) throw StateError('No session to join');
     status.value = LinkStatus.connecting;
+    _startConnectTimeout();
 
     final pc = await _createPc(isHost: false);
     pc.onDataChannel = _attach;
@@ -122,7 +144,9 @@ class PeerLink {
 
   Future<RTCPeerConnection> _createPc({required bool isHost}) async {
     // STUN + the TURN relay (for networks that block direct connections).
-    final pc = await createPeerConnection(await iceConfiguration());
+    final pc = await createPeerConnection(
+      await iceConfiguration(useRelay: useRelay),
+    );
     _pc = pc;
     final mine = _doc.collection(isHost ? 'hostCandidates' : 'guestCandidates');
 
@@ -188,6 +212,7 @@ class PeerLink {
       debugPrint('Together: channel $s');
       if (_closed) return;
       if (s == RTCDataChannelState.RTCDataChannelOpen) {
+        _connectTimeout?.cancel();
         status.value = LinkStatus.connected;
         _startPing();
       } else if (s == RTCDataChannelState.RTCDataChannelClosed) {
@@ -295,6 +320,7 @@ class PeerLink {
   /// Hangs up. [endSession] also removes the session for both phones.
   Future<void> close({bool endSession = false}) async {
     _closed = true;
+    _connectTimeout?.cancel();
     _ping?.cancel();
     for (final s in _subs) {
       await s.cancel();

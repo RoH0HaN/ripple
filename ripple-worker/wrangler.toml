@@ -7,5 +7,7 @@ compatibility_date = "2026-12-01"
 FIREBASE_PROJECT_ID = "ripple-c5a9b"
 
 # Secrets (set with `npx wrangler secret put NAME`, never written here):
-#   TURN_KEY_ID         – Cloudflare dashboard → Realtime → TURN Server → key ID
-#   TURN_KEY_API_TOKEN  – that key's API token (shown only once)
+#   TURN_KEY_ID, TURN_KEY_API_TOKEN – Cloudflare TURN key
+#   FIREBASE_SERVICE_ACCOUNT        – service account JSON key (Cloud Datastore User)
+#   ADMIN_TOKEN                     – long random string, for creating promo codes
+#   ALLOWED_UIDS                    – optional: always allowed, comma-separated

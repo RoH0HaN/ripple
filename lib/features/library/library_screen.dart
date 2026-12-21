@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassProgressIndicator, GlassSearchBar;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassProgressIndicator;
 
 import '../../core/widgets/dialogs.dart';
 import '../../core/database/app_database.dart';
@@ -197,22 +197,65 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = Theme.of(context).textTheme;
-    // iOS search field in liquid glass: clear (x) button, and a Cancel
-    // button that slides in while you type.
-    return GlassSearchBar(
-      controller: _controller,
-      onChanged: _set,
-      showsCancelButton: true,
-      placeholder: 'Songs, artists, folders',
+    // iOS search field: a flat rounded field (iOS draws these plain, not
+    // as glass), with a clear (x) button while there's text. Flat = it
+    // costs nothing while the header scrolls.
+    return Container(
       height: 44,
-      useOwnLayer: true,
-      settings: frostedGlass(context),
-      textStyle: t.bodyLarge,
-      placeholderStyle: t.bodyLarge?.copyWith(
-        color: c.textPrimary.withValues(alpha: 0.6),
+      decoration: BoxDecoration(
+        color: c.glass,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: c.glassEdge),
       ),
-      searchIconColor: c.textPrimary.withValues(alpha: 0.75),
-      cancelButtonColor: c.accent,
+      child: Row(
+        children: [
+          const SizedBox(width: 14),
+          RippleIcon(
+            RippleIcons.search,
+            size: 18,
+            color: c.textPrimary.withValues(alpha: 0.7),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _controller,
+              onChanged: _set,
+              style: t.bodyLarge,
+              cursorColor: c.accent,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                isCollapsed: true,
+                border: InputBorder.none,
+                hintText: 'Songs, artists, folders',
+                hintStyle: t.bodyLarge?.copyWith(
+                  color: c.textPrimary.withValues(alpha: 0.55),
+                ),
+              ),
+            ),
+          ),
+          if (_controller.text.isNotEmpty)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                _controller.clear();
+                _set('');
+              },
+              child: SizedBox(
+                width: 40,
+                height: 44,
+                child: Center(
+                  child: RippleIcon(
+                    RippleIcons.close,
+                    size: 16,
+                    color: c.textSecondary,
+                  ),
+                ),
+              ),
+            )
+          else
+            const SizedBox(width: 14),
+        ],
+      ),
     );
   }
 }
@@ -332,7 +375,8 @@ class _TabContent extends ConsumerWidget {
         final songs = ref.watch(filteredSongsProvider);
         sliver = songs.isEmpty
             ? empty()
-            : SliverList.builder(
+            : SliverFixedExtentList.builder(
+                itemExtent: 60, // every song row is 60 px: no measuring while scrolling
                 itemCount: songs.length,
                 itemBuilder: (_, i) => SongTile(
                   song: songs[i],
@@ -345,7 +389,8 @@ class _TabContent extends ConsumerWidget {
         final favs = ref.watch(favouriteSongsProvider);
         sliver = favs.isEmpty
             ? empty('No favourites yet.\nTap ♥ on Now Playing to add one.')
-            : SliverList.builder(
+            : SliverFixedExtentList.builder(
+                itemExtent: 60, // every song row is 60 px: no measuring while scrolling
                 itemCount: favs.length,
                 itemBuilder: (_, i) => SongTile(
                   song: favs[i],

@@ -1,16 +1,13 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassMaterialize;
 
-/// Brings a card in the first time it appears, the iOS 26 way: the glass
-/// "materializes" (fades up out of a blur while settling from slightly
-/// oversized) as it rises into place. [index] staggers cards in a list
+/// Brings a card in the first time it appears: it rises into place and
+/// settles with a small overshoot. [index] staggers cards in a list
 /// (0, 1, 2…) so they arrive one after another.
 ///
-/// GlassMaterialize is made for glass: a plain fade would make the glass
-/// blur pop in all at once.
+/// Only moves and scales (no fade and no blur): those are free for the
+/// GPU, so the screen stays smooth while cards arrive.
 class PopIn extends StatefulWidget {
   const PopIn({super.key, required this.child, this.index = 0});
   final Widget child;
@@ -43,16 +40,14 @@ class _PopInState extends State<PopIn> {
     // Respect "Remove animations" in the phone's accessibility settings.
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return TweenAnimationBuilder<double>(
-      tween: Tween(end: _shown ? 0 : 16),
-      duration: const Duration(milliseconds: 520),
+      tween: Tween(end: _shown ? 1 : 0),
+      duration: const Duration(milliseconds: 480),
       curve: Curves.easeOutBack,
-      builder: (context, dy, child) =>
-          Transform.translate(offset: Offset(0, dy), child: child),
-      child: GlassMaterialize(
-        visible: _shown,
-        scaleFrom: 1.06,
-        child: widget.child,
+      builder: (context, t, child) => Transform.translate(
+        offset: Offset(0, 18 * (1 - t)),
+        child: Transform.scale(scale: 0.96 + 0.04 * t, child: child),
       ),
+      child: widget.child,
     );
   }
 }

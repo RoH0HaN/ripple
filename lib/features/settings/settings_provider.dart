@@ -36,6 +36,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(followArt: follow);
     _db.writeValue('settings.followArt', '$follow');
   }
+
+  void setLongDistance(bool on) {
+    state = state.copyWith(longDistance: on);
+    _db.writeValue('settings.longDistance', '$on');
+  }
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(

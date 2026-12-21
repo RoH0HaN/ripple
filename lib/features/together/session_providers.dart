@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../settings/settings_provider.dart';
 import '../auth/auth_providers.dart';
 import '../library/library_providers.dart';
 import '../player/player_providers.dart';
@@ -54,6 +55,7 @@ class TogetherController extends Notifier<TogetherSession?> {
       db: FirebaseFirestore.instance,
       pairId: pairing.id,
       myUid: user.uid,
+      useRelay: ref.read(settingsProvider).longDistance,
     );
     final sync = SyncEngine(
       link: link,

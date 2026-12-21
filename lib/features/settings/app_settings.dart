@@ -22,6 +22,7 @@ class AppSettings {
     this.accent = AccentChoice.lavender,
     this.hideShortAudio = true,
     this.followArt = true,
+    this.longDistance = false,
   });
 
   final ThemeMode themeMode;
@@ -29,17 +30,23 @@ class AppSettings {
   final bool hideShortAudio;
   final bool followArt; // glows follow the current song's cover
 
+  /// Listen Together may use the relay when a direct connection is blocked
+  /// (Premium). Off = direct connections only.
+  final bool longDistance;
+
   AppSettings copyWith({
     ThemeMode? themeMode,
     AccentChoice? accent,
     bool? hideShortAudio,
     bool? followArt,
+    bool? longDistance,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
       accent: accent ?? this.accent,
       hideShortAudio: hideShortAudio ?? this.hideShortAudio,
       followArt: followArt ?? this.followArt,
+      longDistance: longDistance ?? this.longDistance,
     );
   }
 
@@ -60,7 +67,8 @@ class AppSettings {
         AccentChoice.lavender,
       ),
       hideShortAudio: await db.readValue('settings.hideShort') != 'false',
-            followArt: await db.readValue('settings.followArt') != 'false',
+      followArt: await db.readValue('settings.followArt') != 'false',
+      longDistance: await db.readValue('settings.longDistance') == 'true',
     );
   }
 }

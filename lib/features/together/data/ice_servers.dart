@@ -4,9 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-/// Your Cloudflare Worker (see ripple-worker/). After `npx wrangler deploy`
-/// it prints this address: paste it here, ending in /turn.
-const kTurnWorkerUrl = 'https://ripple-worker.rohan-debnath.workers.dev/turn';
+import '../../premium/premium_api.dart';
+
+/// The Worker hands out relay passwords here (only to Premium accounts).
+const kTurnWorkerUrl = '$kWorkerBase/turn';
 
 /// STUN only: lets phones find each other directly. Enough on many Wi-Fi
 /// networks, but not between two phones on mobile data (carrier NAT).
@@ -26,8 +27,9 @@ DateTime _cachedUntil = DateTime(0);
 /// Ripple users, and expires after a few hours. It's cached until then.
 /// If the Worker can't be reached, this falls back to STUN only (works on
 /// friendly networks, like before).
-Future<Map<String, dynamic>> iceConfiguration() async {
-  final servers = await _turnServers();
+Future<Map<String, dynamic>> iceConfiguration({bool useRelay = true}) async {
+  // "Long-distance mode" off in Settings: direct connections only.
+  final servers = useRelay ? await _turnServers() : null;
   return {
     'iceServers': [..._stunOnly, ...?servers],
   };
@@ -35,10 +37,6 @@ Future<Map<String, dynamic>> iceConfiguration() async {
 
 Future<List<Map<String, dynamic>>?> _turnServers() async {
   if (_cached != null && DateTime.now().isBefore(_cachedUntil)) return _cached;
-  if (kTurnWorkerUrl.contains('YOUR-SUBDOMAIN')) {
-    debugPrint('Together: TURN worker not set up, using STUN only');
-    return null;
-  }
   try {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return null;
@@ -50,6 +48,7 @@ Future<List<Map<String, dynamic>>?> _turnServers() async {
         )
         .timeout(const Duration(seconds: 8));
     if (res.statusCode != 200) {
+      // 403 = no Premium on this account or its partner's.
       debugPrint('Together: TURN worker answered ${res.statusCode}');
       return null;
     }

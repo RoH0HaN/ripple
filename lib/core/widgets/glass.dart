@@ -1,4 +1,3 @@
-import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -35,12 +34,6 @@ class Glass extends StatelessWidget {
   /// (rotated) card needs this, or its corners get cut off.
   final EdgeInsets clipExpansion;
 
-  // CSS blur(28px) ≈ Flutter sigma 14 (Flutter's sigma is about half).
-  static final ImageFilter _filter = ImageFilter.compose(
-    outer: ColorFilter.matrix(_saturation(1.8)),
-    inner: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-  );
-
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -55,7 +48,7 @@ class Glass extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         child: GlassContainer(
           useOwnLayer: true,
-          quality: GlassQuality.premium,
+          quality: GlassQuality.standard, // premium is for static screens; it lagged over scrolling lists
           shape: LiquidRoundedSuperellipse(borderRadius: radius),
           padding: padding,
           clipExpansion: clipExpansion,
@@ -80,55 +73,25 @@ class Glass extends StatelessWidget {
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: shape,
-        child: BackdropFilter(
-          filter: _filter,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: shape,
-              border: Border.all(color: c.glassEdge, width: 1),
-              // Slightly brighter at the top, like light hitting glass.
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.center,
-                colors: [Color.alphaBlend(highlight, fill), fill],
-              ),
-            ),
-            child: Padding(padding: padding, child: child),
+      // No live blur: over our glow background (already a soft blur) a
+      // translucent panel looks the same, and a BackdropFilter per card
+      // made screens stutter on Mali GPUs.
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: shape,
+          border: Border.all(color: c.glassEdge, width: 1),
+          // Slightly brighter at the top, like light hitting glass.
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.center,
+            colors: [Color.alphaBlend(highlight, fill), fill],
           ),
         ),
+        child: Padding(padding: padding, child: child),
       ),
     );
   }
 
-  /// Colour matrix that boosts saturation (1.0 = unchanged).
-  static List<double> _saturation(double s) {
-    const r = 0.2126, g = 0.7152, b = 0.0722;
-    final i = 1 - s;
-    return [
-      i * r + s,
-      i * g,
-      i * b,
-      0,
-      0,
-      i * r,
-      i * g + s,
-      i * b,
-      0,
-      0,
-      i * r,
-      i * g,
-      i * b + s,
-      0,
-      0,
-      0,
-      0,
-      0,
-      1,
-      0,
-    ];
-  }
 }
 
 /// iOS 27 FROSTED glass (the package's own calibrated preset, with a bit
@@ -165,12 +128,27 @@ class GlassTapButton extends StatelessWidget {
 
   /// null = round / oval.
   final double? radius;
+
+  /// true = real liquid glass (the floating mini-player, the big play
+  /// button). false = a light translucent button: every liquid glass
+  /// element re-processes the screen behind it on every animation frame,
+  /// so small header buttons use the light version to keep screens smooth.
   final bool strong;
   final String semanticLabel;
 
   @override
   Widget build(BuildContext context) {
     final r = radius;
+    if (!strong) {
+      return _LightTapButton(
+        onTap: onTap,
+        width: width,
+        height: height,
+        radius: r,
+        semanticLabel: semanticLabel,
+        child: child,
+      );
+    }
     return GlassButton.custom(
       onTap: onTap,
       label: semanticLabel,
@@ -178,9 +156,79 @@ class GlassTapButton extends StatelessWidget {
       height: height,
       shape: r == null ? null : LiquidRoundedSuperellipse(borderRadius: r),
       useOwnLayer: true,
-      quality: GlassQuality.premium,
+      quality: GlassQuality.standard, // premium is for static screens; it lagged over scrolling lists
       settings: frostedGlass(context, strong: strong),
       child: child,
+    );
+  }
+}
+
+/// Translucent button that squishes under your finger and springs back.
+/// Costs nothing to draw (no blur, no shader).
+class _LightTapButton extends StatefulWidget {
+  const _LightTapButton({
+    required this.child,
+    required this.onTap,
+    required this.width,
+    required this.height,
+    required this.radius,
+    required this.semanticLabel,
+  });
+  final Widget child;
+  final VoidCallback onTap;
+  final double width;
+  final double height;
+  final double? radius;
+  final String semanticLabel;
+
+  @override
+  State<_LightTapButton> createState() => _LightTapButtonState();
+}
+
+class _LightTapButtonState extends State<_LightTapButton> {
+  bool _down = false;
+
+  void _set(bool down) {
+    if (_down != down) setState(() => _down = down);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final r = widget.radius ?? widget.height / 2;
+    return Semantics(
+      button: true,
+      label: widget.semanticLabel.isEmpty ? null : widget.semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _set(true),
+        onTapCancel: () => _set(false),
+        onTapUp: (_) => _set(false),
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _down ? 0.9 : 1,
+          duration: Duration(milliseconds: _down ? 90 : 420),
+          curve: _down ? Curves.easeOut : Curves.elasticOut,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            width: widget.width,
+            height: widget.height,
+            decoration: BoxDecoration(
+              // A touch brighter while pressed, like light catching glass.
+              color: _down
+                  ? Color.alphaBlend(
+                      Colors.white.withValues(alpha: isDark ? 0.10 : 0.25),
+                      c.glass,
+                    )
+                  : c.glass,
+              borderRadius: BorderRadius.circular(r),
+              border: Border.all(color: c.glassEdge),
+            ),
+            child: widget.child,
+          ),
+        ),
+      ),
     );
   }
 }

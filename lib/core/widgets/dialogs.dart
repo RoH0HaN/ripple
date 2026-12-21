@@ -190,6 +190,8 @@ Future<String?> askName(
   required String title,
   String initial = '',
   String action = 'Save',
+  String placeholder = 'Playlist name',
+  bool capitals = false, // promo codes: type in CAPITALS
 }) async {
   final controller = TextEditingController(text: initial);
   final nav = Navigator.of(context, rootNavigator: true);
@@ -202,8 +204,10 @@ Future<String?> askName(
       child: GlassTextField(
         controller: controller,
         autofocus: true,
-        placeholder: 'Playlist name',
-        textCapitalization: TextCapitalization.sentences,
+        placeholder: placeholder,
+        textCapitalization: capitals
+            ? TextCapitalization.characters
+            : TextCapitalization.sentences,
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => nav.pop(controller.text.trim()),
       ),

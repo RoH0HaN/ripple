@@ -1,7 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassModalSheet, GlassSheetDetent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/app_database.dart';
@@ -10,7 +8,6 @@ import '../../core/theme/ripple_colors.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/dialogs.dart';
-import '../../core/widgets/glass.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../player/player_providers.dart';
 import 'collection_screen.dart';
@@ -33,10 +30,10 @@ SheetAction sheetAction(
   bool destructive = false,
 }) => (icon: icon, label: label, onTap: onTap, destructive: destructive);
 
-/// iOS 26 sheet (the library's GlassModalSheet, like the Mail "New
-/// Message" sheet): a short liquid glass card that rises from the bottom,
-/// exactly as tall as its content. Swipe it down or tap outside to close.
-/// With [from] (a button's rect) it grows out of that button instead.
+/// iOS-style action sheet: a short rounded card that rises from the
+/// bottom, exactly as tall as its content. Swipe it down or tap outside to
+/// close. Built on Flutter's own bottom sheet with a solid, frosted-looking
+/// panel (no live glass shader), so it opens and closes smoothly.
 /// The sheet closes first, THEN the chosen action runs, so actions can
 /// safely open dialogs, other sheets or screens.
 Future<void> showActionSheet(
@@ -44,22 +41,82 @@ Future<void> showActionSheet(
   Widget? header,
   String? title,
   String? message,
-  Rect? from,
+  Rect? from, // kept for callers; the sheet always rises from the bottom
   required List<SheetAction> actions,
 }) async {
   HapticFeedback.mediumImpact();
-  final chosen = await GlassModalSheet.show<SheetAction>(
+  final chosen = await showModalBottomSheet<SheetAction>(
     context: context,
     useRootNavigator: true,
-    detents: const {GlassSheetDetent.fitted},
-    morphFromRect: from,
-    settings: frostedGlass(context, strong: true),
-    builder: (sheet) => _ActionSheet(
-      header: header ?? (title == null ? null : _TitleHeader(title, message)),
-      actions: actions,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    barrierColor: Colors.black.withValues(alpha: 0.35),
+    sheetAnimationStyle: const AnimationStyle(
+      duration: Duration(milliseconds: 320),
+      reverseDuration: Duration(milliseconds: 220),
+    ),
+    builder: (_) => _SheetPanel(
+      child: _ActionSheet(
+        header: header ?? (title == null ? null : _TitleHeader(title, message)),
+        actions: actions,
+      ),
     ),
   );
   chosen?.onTap();
+}
+
+/// The floating card the sheet's content sits on: inset from the screen
+/// edges with big round corners (iOS 26), a drag handle on top, and at
+/// most 80 % of the screen tall (longer lists scroll inside).
+class _SheetPanel extends StatelessWidget {
+  const _SheetPanel({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    // Solid colour mixed from the theme: looks like frosted glass over the
+    // dimmed screen, costs nothing to draw.
+    final panel = dark
+        ? Color.alphaBlend(const Color(0x1FFFFFFF), c.background)
+        : Color.alphaBlend(const Color(0xE6FFFFFF), c.background);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(8, 0, 8, bottom > 0 ? bottom : 8),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: panel,
+            borderRadius: BorderRadius.circular(34),
+            border: Border.all(color: c.glassEdge),
+            boxShadow: const [
+              BoxShadow(color: Color(0x40000000), blurRadius: 30, offset: Offset(0, 10)),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 8),
+              Container(
+                width: 38,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: c.textPrimary.withValues(alpha: 0.25),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+              Flexible(child: child),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 // ---------------- Song options ----------------
@@ -275,12 +332,7 @@ class _ActionSheet extends StatelessWidget {
     final line = c.textPrimary.withValues(alpha: 0.08);
     return Padding(
       // Top: room for the sheet's drag handle.
-      padding: EdgeInsets.fromLTRB(
-        16,
-        26,
-        16,
-        MediaQuery.paddingOf(context).bottom + 14,
-      ),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

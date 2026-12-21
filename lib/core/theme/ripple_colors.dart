@@ -44,7 +44,7 @@ class RippleColors extends ThemeExtension<RippleColors> {
 
   static const dark = RippleColors(
     background: Color(0xFF0C0A14),
-    glass: Color(0x17FFFFFF), // white 9%
+    glass: Color(0x1CFFFFFF), // white 11%
     glassStrong: Color(0x73282040),
     glassEdge: Color(0x1AFFFFFF), // white 10% (softer than the design's 18%)
     textPrimary: Color(0xFFFFFFFF),

@@ -45,6 +45,22 @@ class _DragToDismissState extends State<_DragToDismiss>
     super.dispose();
   }
 
+  /// While you drag, let the screen behind show through (otherwise it's
+  /// black). Flutter already does this during the open/close animation;
+  /// the rest of the time the page stays opaque, so the screen behind
+  /// isn't redrawn while the player is open.
+  void _seeThrough(bool on) {
+    final route = ModalRoute.of(context);
+    if (route != null && route.overlayEntries.isNotEmpty) {
+      route.overlayEntries.first.opaque = !on && route.opaque;
+    }
+  }
+
+  void _start(DragStartDetails d) {
+    if (_closing) return;
+    _seeThrough(true);
+  }
+
   void _update(DragUpdateDetails d) {
     if (_closing) return;
     _offset.stop();
@@ -64,25 +80,33 @@ class _DragToDismissState extends State<_DragToDismiss>
       return;
     }
     // Not far enough: spring back up.
-    _offset.animateWith(
-      SpringSimulation(
-        const SpringDescription(mass: 1, stiffness: 420, damping: 34),
-        _offset.value,
-        0,
-        v,
-      ),
-    );
+    _offset
+        .animateWith(
+          SpringSimulation(
+            const SpringDescription(mass: 1, stiffness: 420, damping: 34),
+            _offset.value,
+            0,
+            v,
+          ),
+        )
+        .whenComplete(() {
+          if (mounted && !_closing) _seeThrough(false);
+        });
   }
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      onVerticalDragStart: _start,
       onVerticalDragUpdate: _update,
       onVerticalDragEnd: _end,
       child: AnimatedBuilder(
         animation: _offset,
         builder: (context, child) {
           final dy = _offset.value;
+          // Not being dragged: draw the page as is. (A clip around the whole
+          // page, even with 0 radius, made the GPU draw it twice per frame.)
+          if (dy <= 0.5) return child!;
           // Shrinks a touch and rounds its corners as it's pulled, like iOS.
           final t = (dy / 400).clamp(0.0, 1.0);
           return Transform.translate(

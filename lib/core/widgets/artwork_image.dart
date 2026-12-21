@@ -8,7 +8,7 @@ import 'default_cover.dart';
 
 /// A song's real cover if it has one, otherwise its default cover.
 /// The default cover is always drawn underneath; the real cover sits
-/// on top and fades in once it has been decoded.
+/// on top once it has been decoded.
 class ArtworkImage extends ConsumerWidget {
   const ArtworkImage({
     super.key,
@@ -78,15 +78,12 @@ class ArtworkImage extends ConsumerWidget {
                 gaplessPlayback:
                     true, // keep old picture until new one is ready
                 cacheWidth: pixels, // decode only as many pixels as we show
-                frameBuilder: (context, child, frame, wasSyncLoaded) {
-                  if (wasSyncLoaded) return child; // already cached → show now
-                  return AnimatedOpacity(
-                    opacity: frame == null ? 0 : 1,
-                    duration: const Duration(milliseconds: 250),
-                    curve: Curves.easeOut,
-                    child: child,
-                  );
-                },
+                // Shows as soon as it's decoded. (A fade-in per cover cost an
+                // extra offscreen layer for every row scrolling into view.)
+                frameBuilder: (context, child, frame, wasSyncLoaded) =>
+                    wasSyncLoaded || frame != null
+                    ? child
+                    : const SizedBox.shrink(),
               ),
           ],
         ),

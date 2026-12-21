@@ -4,12 +4,14 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassProgre
 
 import '../../core/theme/ripple_colors.dart';
 import '../../core/update/updater.dart';
+import '../premium/premium_api.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/pop_in.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/surfaces.dart';
 import '../auth/account_card.dart';
+import '../auth/auth_providers.dart';
 import '../home/home_shell.dart';
 import '../library/library_providers.dart';
 import 'app_settings.dart';
@@ -121,9 +123,129 @@ class SettingsScreen extends ConsumerWidget {
         ),
         ),
 
+        // ---------- Listen Together ----------
+        const SectionLabel('Listen Together'),
+        const PopIn(index: 4, child: _LongDistanceGroup()),
+
         // ---------- Updates ----------
         const SectionLabel('Updates'),
-        const PopIn(index: 4, child: _UpdatesGroup()),
+        const PopIn(index: 5, child: _UpdatesGroup()),
+      ],
+    );
+  }
+}
+
+// ---------------- Listen Together: long distance (Premium) ----------------
+
+const _monthNames = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+String _date(DateTime d) => '${d.day} ${_monthNames[d.month - 1]}';
+
+/// "Long-distance mode" switch, Premium status, and promo codes.
+///
+/// Off: Listen Together only tries a direct phone-to-phone connection
+/// (works on most Wi-Fi). On, with Premium (yours or your partner's):
+/// when direct is blocked (mobile data, strict Wi-Fi) the music goes
+/// through Cloudflare's relay instead.
+class _LongDistanceGroup extends ConsumerWidget {
+  const _LongDistanceGroup();
+
+  Future<bool> _redeem(BuildContext context, WidgetRef ref) async {
+    final code = await askName(
+      context,
+      title: 'Redeem a promo code',
+      action: 'Redeem',
+      placeholder: 'Promo code',
+      capitals: true,
+    );
+    if (code == null || code.isEmpty || !context.mounted) return false;
+    try {
+      final status = await redeemPromoCode(code);
+      ref.invalidate(premiumStatusProvider);
+      if (context.mounted) {
+        showToast(
+          context,
+          status.until == null
+              ? 'Premium is on'
+              : 'Premium is on until ${_date(status.until!)}',
+          icon: RippleIcons.check,
+        );
+      }
+      return true;
+    } on PremiumException catch (e) {
+      if (context.mounted) showToast(context, e.message, icon: RippleIcons.error);
+    } catch (_) {
+      if (context.mounted) {
+        showToast(context, 'Couldn\'t reach Ripple. Check your internet.', icon: RippleIcons.error);
+      }
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+    final signedIn = ref.watch(authUserProvider).value != null;
+    final premium = ref.watch(premiumStatusProvider);
+    final status = premium.value ?? const PremiumStatus.none();
+
+    final String premiumLabel;
+    if (!signedIn) {
+      premiumLabel = 'Sign in first';
+    } else if (premium.isLoading) {
+      premiumLabel = 'Checking…';
+    } else if (premium.hasError) {
+      premiumLabel = 'Couldn\'t check';
+    } else if (!status.active) {
+      premiumLabel = 'Not active';
+    } else {
+      final until = status.until;
+      premiumLabel = switch (status.via) {
+        PremiumVia.allowlist => 'Active',
+        PremiumVia.partner =>
+          until == null ? 'From your partner' : 'From partner · until ${_date(until)}',
+        _ => until == null ? 'Active' : 'Until ${_date(until)}',
+      };
+    }
+
+    return _Group(
+      children: [
+        _Row(
+          title: 'Long-distance mode',
+          height: 64,
+          subtitle: status.active
+              ? 'Connect over mobile data and strict Wi-Fi'
+              : 'Premium · direct connections only without it',
+          trailing: RippleSwitch(
+            value: settings.longDistance,
+            onChanged: (on) async {
+              // Turning it on without Premium: offer a promo code first.
+              if (on && !status.active) {
+                if (!signedIn) {
+                  showToast(context, 'Sign in to use long-distance mode', icon: RippleIcons.error);
+                  return;
+                }
+                if (!await _redeem(context, ref)) return;
+              }
+              notifier.setLongDistance(on);
+            },
+          ),
+        ),
+        _Row(
+          title: 'Premium',
+          trailing: _Value(premiumLabel, chevron: false),
+          onTap: signedIn ? () => ref.invalidate(premiumStatusProvider) : null,
+        ),
+        if (signedIn)
+          _Row(
+            title: 'Redeem a promo code',
+            trailing: RippleIcon(RippleIcons.chevronRight, size: 16, color: c.textSecondary),
+            onTap: () => _redeem(context, ref),
+          ),
       ],
     );
   }
