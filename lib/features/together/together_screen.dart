@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassProgressIndicator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../legal/legal_screen.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/avatar.dart';
 import '../../core/widgets/dialogs.dart';
@@ -206,6 +207,8 @@ class _SignedOutViewState extends ConsumerState<_SignedOutView> {
             ),
           ),
         ),
+        const SizedBox(height: 10),
+        const LegalConsent(),
         const SizedBox(height: 14),
         Text(
           'Signing in is only needed for listening together. '

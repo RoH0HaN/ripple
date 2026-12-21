@@ -336,6 +336,9 @@ class PeerLink {
     rttMs.value = null;
     if (endSession) {
       try {
+        // Network details (they include IP addresses) go too, not just the
+        // session itself: nothing about the call stays in Firestore.
+        await _clearOldCandidates();
         await _doc.delete();
       } catch (_) {}
     }

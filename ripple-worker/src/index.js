@@ -3,7 +3,10 @@
 //   POST /turn     → TURN relay credentials for Listen Together (Premium)
 //   POST /status   → this account's Premium (or its partner's)
 //   POST /redeem   → redeem a promo code  { "code": "CSE2026" }
-//   POST /admin/codes → create a promo code (needs ADMIN_TOKEN)
+//   POST /admin/codes         → create a promo code      (needs ADMIN_TOKEN)
+//   POST /admin/codes/list    → list all promo codes     (needs ADMIN_TOKEN)
+//   POST /admin/codes/delete  → delete one code or all   (needs ADMIN_TOKEN)
+//   POST /admin/premium/revoke → end someone's Premium   (needs ADMIN_TOKEN)
 //
 // Every user request carries the app's Firebase ID token, checked against
 // Google's signature. The app is public, so all decisions happen HERE:
@@ -45,7 +48,13 @@ export default {
         case '/redeem':
           return await withUser(request, env, redeem);
         case '/admin/codes':
-          return await createCode(request, env);
+          return await asAdmin(request, env, createCode);
+        case '/admin/codes/list':
+          return await asAdmin(request, env, listCodes);
+        case '/admin/codes/delete':
+          return await asAdmin(request, env, deleteCodes);
+        case '/admin/premium/revoke':
+          return await asAdmin(request, env, revokePremium);
         default:
           return json({ message: 'not found' }, 404);
       }
@@ -238,12 +247,7 @@ async function redeem(uid, env, request) {
  * Create a promo code. Only with the ADMIN_TOKEN secret (see scripts/new-code.sh).
  * Body: { code, days, maxUses, expires: "2027-03-31" }
  */
-async function createCode(request, env) {
-  const auth = request.headers.get('Authorization') ?? '';
-  if (!env.ADMIN_TOKEN || !(await sameSecret(auth, `Bearer ${env.ADMIN_TOKEN}`))) {
-    return json({ message: 'not found' }, 404); // don't reveal that this exists
-  }
-  const b = await request.json().catch(() => ({}));
+async function createCode(env, b) {
   const code = String(b.code ?? '').trim().toUpperCase();
   const days = Number(b.days), maxUses = Number(b.maxUses);
   const expires = new Date(`${b.expires}T23:59:59+05:30`);
@@ -277,6 +281,83 @@ async function createCode(request, env) {
     throw new Error(`create code ${res.status}: ${text}`);
   }
   return json({ code, days, maxUses, expires: expires.toISOString() });
+}
+
+/** Runs an admin action only with the ADMIN_TOKEN secret. */
+async function asAdmin(request, env, action) {
+  const auth = request.headers.get('Authorization') ?? '';
+  if (!env.ADMIN_TOKEN || !(await sameSecret(auth, `Bearer ${env.ADMIN_TOKEN}`))) {
+    return json({ message: 'not found' }, 404); // don't reveal that this exists
+  }
+  const body = await request.json().catch(() => ({}));
+  return action(env, body);
+}
+
+/** Every promo code with its use count. */
+async function listCodes(env) {
+  const docs = await listDocs(env, 'promoCodes');
+  const codes = docs.map((d) => {
+    const f = d.fields ?? {};
+    return {
+      code: d.name.split('/').pop(),
+      days: Number(f.days?.integerValue ?? 0),
+      uses: Number(f.uses?.integerValue ?? 0),
+      maxUses: Number(f.maxUses?.integerValue ?? 0),
+      expires: f.expiresAt?.timestampValue ?? null,
+    };
+  });
+  return json({ count: codes.length, codes });
+}
+
+/**
+ * Deletes { code: "X" } or { all: true }, with their redemption records.
+ * Premium that people already got from a code is NOT taken back
+ * (use /admin/premium/revoke for that).
+ */
+async function deleteCodes(env, b) {
+  let codes;
+  if (b.all === true) {
+    codes = (await listDocs(env, 'promoCodes')).map((d) => d.name.split('/').pop());
+  } else {
+    const code = String(b.code ?? '').trim().toUpperCase();
+    if (!CODE_PATTERN.test(code)) return json({ message: 'give { code } or { all: true }' }, 400);
+    codes = [code];
+  }
+  const names = [];
+  for (const code of codes) {
+    for (const r of await listDocs(env, `promoCodes/${code}/redemptions`)) names.push(r.name);
+    names.push(`${docRoot(env)}/promoCodes/${code}`);
+  }
+  for (let i = 0; i < names.length; i += 400) {
+    await firestore(env, ':commit', { writes: names.slice(i, i + 400).map((n) => ({ delete: n })) });
+  }
+  return json({ deleted: codes });
+}
+
+/** Ends someone's Premium now: { uid }. */
+async function revokePremium(env, b) {
+  const uid = String(b.uid ?? '').trim();
+  if (!/^[A-Za-z0-9]{10,128}$/.test(uid)) return json({ message: 'give { uid }' }, 400);
+  await firestore(env, ':commit', { writes: [{ delete: `${docRoot(env)}/premium/${uid}` }] });
+  return json({ revoked: uid });
+}
+
+/** All documents of a collection (up to a few thousand). */
+async function listDocs(env, path) {
+  const out = [];
+  let pageToken = '';
+  do {
+    const url = new URL(`https://firestore.googleapis.com/v1/${docRoot(env)}/${path}`);
+    url.searchParams.set('pageSize', '300');
+    if (pageToken) url.searchParams.set('pageToken', pageToken);
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${await googleToken(env)}` } });
+    if (res.status === 404) break;
+    if (!res.ok) throw new Error(`list ${path} ${res.status}: ${await res.text()}`);
+    const page = await res.json();
+    out.push(...(page.documents ?? []));
+    pageToken = page.nextPageToken ?? '';
+  } while (pageToken && out.length < 10000);
+  return out;
 }
 
 /** Compares two strings without leaking where they differ (timing). */

@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassProgressIndicator;
 
 import '../../core/theme/ripple_colors.dart';
 import '../../core/update/updater.dart';
+import '../legal/legal_screen.dart';
 import '../premium/premium_api.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/glass.dart';
@@ -130,6 +132,52 @@ class SettingsScreen extends ConsumerWidget {
         // ---------- Updates ----------
         const SectionLabel('Updates'),
         const PopIn(index: 5, child: _UpdatesGroup()),
+
+        // ---------- About ----------
+        const SectionLabel('About'),
+        const PopIn(index: 6, child: _AboutGroup()),
+      ],
+    );
+  }
+}
+
+// ---------------- About ----------------
+
+const _contactEmail = 'rohan251@outlook.com';
+
+void _copyEmail(BuildContext context) {
+  Clipboard.setData(const ClipboardData(text: _contactEmail));
+  showToast(context, 'Email address copied', icon: RippleIcons.copy);
+}
+
+/// Privacy Policy, Terms of Service, and how to reach me.
+class _AboutGroup extends StatelessWidget {
+  const _AboutGroup();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    Widget chevron() =>
+        RippleIcon(RippleIcons.chevronRight, size: 16, color: c.textSecondary);
+    return _Group(
+      children: [
+        _Row(
+          title: 'Privacy Policy',
+          trailing: chevron(),
+          onTap: () => Navigator.of(context).push(LegalScreen.route(LegalDoc.privacy)),
+        ),
+        _Row(
+          title: 'Terms of Service',
+          trailing: chevron(),
+          onTap: () => Navigator.of(context).push(LegalScreen.route(LegalDoc.terms)),
+        ),
+        _Row(
+          title: 'Contact',
+          subtitle: _contactEmail,
+          height: 64,
+          trailing: RippleIcon(RippleIcons.copy, size: 16, color: c.textSecondary),
+          onTap: () => _copyEmail(context),
+        ),
       ],
     );
   }
@@ -240,6 +288,14 @@ class _LongDistanceGroup extends ConsumerWidget {
           trailing: _Value(premiumLabel, chevron: false),
           onTap: signedIn ? () => ref.invalidate(premiumStatusProvider) : null,
         ),
+        if (!status.active)
+          _Row(
+            title: 'Get Premium',
+            subtitle: '₹50 per user · email $_contactEmail',
+            height: 64,
+            trailing: RippleIcon(RippleIcons.copy, size: 16, color: c.textSecondary),
+            onTap: () => _copyEmail(context),
+          ),
         if (signedIn)
           _Row(
             title: 'Redeem a promo code',
