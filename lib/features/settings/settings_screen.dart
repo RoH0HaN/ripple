@@ -291,7 +291,7 @@ class _LongDistanceGroup extends ConsumerWidget {
         if (!status.active)
           _Row(
             title: 'Get Premium',
-            subtitle: '₹50 per user · email $_contactEmail',
+            subtitle: '₹50 per user / month · email $_contactEmail',
             height: 64,
             trailing: RippleIcon(RippleIcons.copy, size: 16, color: c.textSecondary),
             onTap: () => _copyEmail(context),

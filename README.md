@@ -57,10 +57,10 @@ The phones connect **directly to each other** and the connection is encrypted. R
 Most mobile networks block direct connections between phones. **Long-distance mode** sends the music through a secure relay, so Listen Together works **anywhere**: on mobile data, on college Wi-Fi, even in another city.
 
 > [!TIP]
-> **Get Premium for just ₹50 per user.**
+> **Get Premium for just ₹50 per user per month.**
 > Email **[rohan251@outlook.com](mailto:rohan251@outlook.com)** to get your promo code, then open **Settings → Listen Together → Redeem a promo code** and turn on **Long-distance mode**.
 >
-> One Premium covers **both** people in a pair.
+> Each code gives **30 days** of Premium, and one Premium covers **both** people in a pair.
 
 Without Premium, Listen Together still works whenever the two phones can reach each other directly, for example on most home Wi-Fi.
 
