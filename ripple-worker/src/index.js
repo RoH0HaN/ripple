@@ -18,6 +18,7 @@
 //   premium/{uid}                       { until: timestamp, source: string }
 //   promoCodes/{CODE}                   { days, maxUses, uses, expiresAt, createdAt }
 //   promoCodes/{CODE}/redemptions/{uid} { at: timestamp }
+//   redeemAttempts/{uid}                { count, since: timestamp }  (wrong codes, per hour)
 //   pairs/{uidA_uidB}                   { members: [uidA, uidB], … }  (the app's)
 //
 // Secrets (npx wrangler secret put NAME):
@@ -168,7 +169,64 @@ async function turnCredentials(uid, env) {
 
 const CODE_PATTERN = /^[A-Z0-9-]{4,32}$/;
 
+// Guessing protection: 5 wrong codes per account per hour.
+const MAX_WRONG = 5;
+const WRONG_WINDOW_MS = 60 * 60 * 1000;
+
 async function redeem(uid, env, request) {
+  const wait = await minutesBlocked(uid, env);
+  if (wait > 0) {
+    return json(
+      { message: `Too many wrong codes. Try again in ${wait} minute${wait === 1 ? '' : 's'}.` },
+      429,
+    );
+  }
+  const res = await redeemCode(uid, env, request);
+  // A wrong, expired, used-up or repeated code counts as a wrong try.
+  if ([400, 404, 409, 410].includes(res.status)) await countWrong(uid, env);
+  return res;
+}
+
+/** Minutes until this account may try again (0 = may try now). */
+async function minutesBlocked(uid, env) {
+  const doc = await getDoc(env, `redeemAttempts/${uid}`);
+  if (!doc) return 0;
+  const since = timeOf(doc.fields?.since);
+  const count = Number(doc.fields?.count?.integerValue ?? 0);
+  const left = since + WRONG_WINDOW_MS - Date.now();
+  if (left <= 0 || count < MAX_WRONG) return 0;
+  return Math.ceil(left / 60000);
+}
+
+async function countWrong(uid, env) {
+  const name = `${docRoot(env)}/redeemAttempts/${uid}`;
+  const doc = await getDoc(env, `redeemAttempts/${uid}`);
+  const since = doc ? timeOf(doc.fields?.since) : 0;
+  const fresh = Date.now() - since > WRONG_WINDOW_MS;
+  await firestore(env, ':commit', {
+    writes: [
+      fresh
+        ? {
+            // First wrong try of a new hour: start counting again.
+            update: {
+              name,
+              fields: {
+                count: { integerValue: '1' },
+                since: { timestampValue: new Date().toISOString() },
+              },
+            },
+          }
+        : {
+            transform: {
+              document: name,
+              fieldTransforms: [{ fieldPath: 'count', increment: { integerValue: '1' } }],
+            },
+          },
+    ],
+  });
+}
+
+async function redeemCode(uid, env, request) {
   const body = await request.json().catch(() => ({}));
   const code = String(body.code ?? '').trim().toUpperCase();
   if (!CODE_PATTERN.test(code)) return json({ message: 'That doesn\'t look like a promo code.' }, 400);
