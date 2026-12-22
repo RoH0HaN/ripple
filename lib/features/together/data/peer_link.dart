@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -65,7 +64,7 @@ class PeerLink {
     _connectTimeout?.cancel();
     _connectTimeout = Timer(const Duration(seconds: 30), () {
       if (_closed || status.value != LinkStatus.connecting) return;
-      debugPrint('Together: no connection after 30 s, giving up');
+      _log('no connection after 30 s, giving up');
       status.value = LinkStatus.failed;
     });
   }
@@ -161,13 +160,15 @@ class PeerLink {
     };
 
     pc.onConnectionState = (RTCPeerConnectionState s) {
-      debugPrint('Together: connection $s');
+      _log('connection $s');
       if (_closed) return;
       switch (s) {
         case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
           status.value = LinkStatus.failed;
         case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
-          if (status.value == LinkStatus.connected) status.value = LinkStatus.failed;
+          if (status.value == LinkStatus.connected) {
+            status.value = LinkStatus.failed;
+          }
         default:
           break;
       }
@@ -209,17 +210,21 @@ class PeerLink {
   void _attach(RTCDataChannel dc) {
     _dc = dc;
     dc.onDataChannelState = (RTCDataChannelState s) {
-      debugPrint('Together: channel $s');
+      _log('channel $s');
       if (_closed) return;
       if (s == RTCDataChannelState.RTCDataChannelOpen) {
-        _connectTimeout?.cancel();
-        status.value = LinkStatus.connected;
-        _startPing();
+        _channelOpened();
       } else if (s == RTCDataChannelState.RTCDataChannelClosed) {
         _ping?.cancel();
-        if (status.value == LinkStatus.connected) status.value = LinkStatus.failed;
+        if (status.value == LinkStatus.connected) {
+          status.value = LinkStatus.failed;
+        }
       }
     };
+    // The partner's phone receives the channel already open, and
+    // flutter_webrtc can send the "open" notice before anyone listens. Don't
+    // depend on that notice alone.
+    if (dc.state == RTCDataChannelState.RTCDataChannelOpen) _channelOpened();
     dc.onMessage = (RTCDataChannelMessage m) {
       if (m.isBinary) {
         onBinary?.call(m.binary);
@@ -227,6 +232,17 @@ class PeerLink {
         _onText(m.text);
       }
     };
+  }
+
+  bool _opened = false;
+
+  /// Connected (once: the open state can be seen both ways).
+  void _channelOpened() {
+    if (_opened || _closed) return;
+    _opened = true;
+    _connectTimeout?.cancel();
+    status.value = LinkStatus.connected;
+    _startPing();
   }
 
   /// Small JSON messages: {"t": "ping"} etc. (songs will be binary, later).
@@ -274,8 +290,16 @@ class PeerLink {
 
   void _send(Map<String, Object?> message) {
     final dc = _dc;
-    if (dc == null || dc.state != RTCDataChannelState.RTCDataChannelOpen) return;
-    dc.send(RTCDataChannelMessage(jsonEncode(message)));
+    if (dc == null || dc.state != RTCDataChannelState.RTCDataChannelOpen) {
+      return;
+    }
+    final text = jsonEncode(message);
+    // WebRTC hangs up the channel if one message is over 256 KB. Log big
+    // ones, so a drop can be traced to them.
+    if (text.length > 150000) {
+      _log('big "${message['t']}" message: ${utf8.encode(text).length} bytes');
+    }
+    dc.send(RTCDataChannelMessage(text));
   }
 
   /// For the sync engine.
@@ -317,8 +341,15 @@ class PeerLink {
     }
   }
 
+  /// Log line with the time, so the two phones' logs can be lined up.
+  static void _log(String text) {
+    final t = DateTime.now().toIso8601String().substring(11, 23);
+    debugPrint('Together $t: $text');
+  }
+
   /// Hangs up. [endSession] also removes the session for both phones.
   Future<void> close({bool endSession = false}) async {
+    _log('hanging up${endSession ? ' and ending the session' : ''}');
     _closed = true;
     _connectTimeout?.cancel();
     _ping?.cancel();

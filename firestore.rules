@@ -56,5 +56,36 @@ service cloud.firestore {
         allow read, write: if member();
       }
     }
+
+    // ---------- Jam: jams/{CODE} ----------
+    // The host creates it; anyone signed in who has the code can look it up
+    // (but nobody can browse all Jams). Only the host can end it.
+    match /jams/{code} {
+      function jamHost() {
+        return get(/databases/$(database)/documents/jams/$(code)).data.host;
+      }
+      // A guest's knock, then the connection offer/answer. Only that guest
+      // and the Jam's host can see or change it.
+      function guestOrHost(guest) {
+        return signedIn() && (me() == guest || me() == jamHost());
+      }
+
+      allow get: if signedIn();
+      allow list: if false;
+
+      allow create: if signedIn()
+        && request.resource.data.host == me()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(['host', 'hostName', 'hostPhoto', 'createdAt']);
+      allow delete: if signedIn() && resource.data.host == me();
+
+      match /peers/{guest} {
+        allow read, write: if guestOrHost(guest);
+        // Network details for the connection (hostCandidates / guestCandidates)
+        match /{sub}/{doc} {
+          allow read, write: if guestOrHost(guest);
+        }
+      }
+    }
   }
 }

@@ -10,13 +10,13 @@ You may install the official Ripple app from its GitHub Releases page and use it
 
 ## Your account
 
-Listen Together requires a Google account. You're responsible for what happens through your account. Use your own account, and keep your device secure.
+Listen Together and Jam require a Google account. You're responsible for what happens through your account. Use your own account, and keep your device secure.
 
 ## Your music
 
 Ripple plays files that are already on your phone. You are responsible for having the right to play the music you use with Ripple.
 
-Listen Together sends a copy of the song you're playing to the one person you've linked with, so that you can listen at the same time. Use it only for private listening with that person, and only with music you have the right to share. Don't use Ripple to distribute, sell or publish music.
+Listen Together sends a copy of the song you're playing to the one person you've linked with, so that you can listen at the same time. Jam does the same for up to 4 people, and lets them send songs to the host's phone. Use both only for private listening with people you know, and only with music you have the right to share. Don't use Ripple to distribute, sell or publish music, or to play music for the public.
 
 ## Premium and promo codes
 
@@ -34,7 +34,7 @@ Listen Together sends a copy of the song you're playing to the one person you've
 
 ## Services Ripple depends on
 
-Ripple uses services from Google (Firebase), Cloudflare, GitHub and LRCLIB. I can't guarantee they will always be available. Listen Together, long-distance mode, lyrics or updates may sometimes not work, and I may change or stop features of Ripple.
+Ripple uses services from Google (Firebase), Cloudflare, GitHub and LRCLIB. I can't guarantee they will always be available. Listen Together, Jam, long-distance mode, lyrics or updates may sometimes not work, and I may change or stop features of Ripple.
 
 ## No warranty
 
@@ -46,7 +46,7 @@ To the extent the law allows, I'm not liable for any indirect or consequential l
 
 ## Ending your use
 
-You can stop using Ripple at any time by signing out and uninstalling it. I may suspend Listen Together or Premium for an account that breaks these terms.
+You can stop using Ripple at any time by signing out and uninstalling it. I may suspend Listen Together, Jam or Premium for an account that breaks these terms.
 
 ## Changes to these terms
 

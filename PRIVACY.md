@@ -7,7 +7,7 @@ Ripple is a music player for Android made by Rohan Debnath ("I", "me"). This pol
 ## The short version
 
 - **Your music stays on your phone.** Ripple has no server that stores your songs.
-- **You only share data when you use Listen Together**, which needs a Google sign-in.
+- **You only share data when you use Listen Together or Jam**, which need a Google sign-in.
 - **No ads, no tracking, no analytics.** I never sell or rent your information. If Ripple crashes, a crash report is sent so I can fix it.
 
 ## Information that stays on your phone
@@ -23,6 +23,17 @@ Listen Together is optional. To use it you sign in with Google.
 - **Sessions:** while you listen together, the two phones exchange connection details through Firestore, including network addresses such as IP addresses. These are deleted when the session ends.
 - **The music itself:** your partner's phone is first told the song's title, artist and length. If they already have the same song in their own library, it plays their copy and the file is **not sent**. Otherwise the song, its cover and any lyrics file next to it are sent **directly to your partner's phone**, encrypted, and are not stored on any server of mine. On your partner's phone they are kept only in temporary files, which are cleared when the next song arrives or a new session starts.
 - **Relay (long-distance mode):** if a direct connection is blocked and you have Premium, the encrypted connection is passed through Cloudflare's TURN relay. Cloudflare handles the encrypted traffic and your network address; it can't read the music.
+
+## Information used for Jam
+
+Jam is optional and lets up to 5 phones listen to the same music. It needs a Google sign-in.
+
+- **Starting a Jam:** Firestore stores the Jam's 6-character code with the host's account ID, name and profile photo.
+- **Joining a Jam:** Firestore stores each guest's account ID, name and profile photo under that Jam, so the host can see who joined. The phones then exchange connection details through Firestore, including network addresses such as IP addresses.
+- **Who sees what:** everyone in a Jam sees the names and photos of the others in it.
+- **The shared queue:** the host's phone sends the list of upcoming songs (titles, artists, small covers, and who added each song) directly to each guest's phone, so everyone sees the same Up Next.
+- **Deleting it:** when the host ends the Jam, its record and every guest's details are deleted. When a guest leaves or is removed, their details are deleted. Anything left behind by a phone that lost its connection is never shown to anyone after 12 hours.
+- **The music itself:** works as in Listen Together. The host's phone sends each song (or the guest plays their own copy if they have it) directly to each guest's phone, encrypted: over the local network, or over the internet when the phones aren't on the same Wi-Fi. A song a guest adds is sent directly to the host's phone and kept only as a temporary file there. To make songs change without a pause, the next song in the queue may be sent early, the same way. Jam never uses a relay and never stores music on a server.
 
 ## Invite notifications
 
@@ -47,6 +58,7 @@ Each of these services may see your phone's network address when Ripple connects
 ## Notifications and permissions
 
 - **Music and audio access:** to find and play your songs.
+- **Camera:** only when you choose to scan a Jam QR code. The camera picture is read on your phone and is never saved or sent anywhere.
 - **Notifications:** for playback controls and Listen Together invites.
 - **Install apps:** only when you choose to install an update.
 
@@ -54,6 +66,7 @@ Each of these services may see your phone's network address when Ripple connects
 
 - **Link records:** until either person unlinks.
 - **Session details:** until the session ends.
+- **Jam details:** until the Jam ends, or you leave it.
 - **Premium records:** for as long as your Premium lasts, and afterwards as a record of the codes you used.
 - **Push addresses:** until you sign out, uninstall Ripple, or the address expires.
 - **Crash reports:** 90 days.
@@ -69,7 +82,7 @@ To see or correct the information connected to your account, or if you can't del
 
 ## Security
 
-Connections to Firebase, Cloudflare and GitHub use encryption, and Listen Together connections are encrypted end to end between the two phones. Premium and promo code data can only be changed by my server, never by the app. No system is perfectly secure, but I work to protect your information.
+Connections to Firebase, Cloudflare and GitHub use encryption, and Listen Together and Jam connections are encrypted end to end between the phones. Premium and promo code data can only be changed by my server, never by the app. No system is perfectly secure, but I work to protect your information.
 
 ## Age
 

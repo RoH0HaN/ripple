@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,13 +45,18 @@ class EqualizerScreen extends ConsumerWidget {
                     height: 44,
                     semanticLabel: 'Back',
                     onTap: () => Navigator.of(context).pop(),
-                    child: const Center(child: RippleIcon(RippleIcons.back, size: 22)),
+                    child: const Center(
+                      child: RippleIcon(RippleIcons.back, size: 22),
+                    ),
                   ),
                   const Expanded(
                     child: Center(
                       child: Text(
                         'Equalizer',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
@@ -150,7 +155,11 @@ class EqualizerScreen extends ConsumerWidget {
                 'Applies to everything you play on this phone. '
                 'In Listen Together, everyone keeps their own.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, height: 1.4, color: c.textSecondary),
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  color: c.textSecondary,
+                ),
               ),
             ),
           ],
@@ -234,8 +243,9 @@ class _CurveEditorState extends State<_CurveEditor>
     return step * (i + 0.5);
   }
 
-  int _bandAt(double x, double width) =>
-      (x / (width / kEqFrequencies.length)).floor().clamp(0, kEqFrequencies.length - 1);
+  int _bandAt(double x, double width) => (x / (width / kEqFrequencies.length))
+      .floor()
+      .clamp(0, kEqFrequencies.length - 1);
 
   double _dbAt(double y) {
     final f = ((y - _pad) / (_height - 2 * _pad)).clamp(0.0, 1.0);
@@ -270,7 +280,8 @@ class _CurveEditorState extends State<_CurveEditor>
           children: [
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onPanStart: (d) => setState(() => _move(d.localPosition, width, start: true)),
+              onPanStart: (d) =>
+                  setState(() => _move(d.localPosition, width, start: true)),
               onPanUpdate: (d) => _move(d.localPosition, width),
               onPanEnd: (_) => _end(),
               onPanCancel: _end,
@@ -304,7 +315,9 @@ class _CurveEditorState extends State<_CurveEditor>
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: _active == i ? c.accent : c.textPrimary.withValues(alpha: 0.8),
+                            color: _active == i
+                                ? c.accent
+                                : c.textPrimary.withValues(alpha: 0.8),
                           ),
                         ),
                         Text(
@@ -312,7 +325,9 @@ class _CurveEditorState extends State<_CurveEditor>
                           style: TextStyle(
                             fontSize: 11,
                             color: c.textSecondary,
-                            fontFeatures: const [ui.FontFeature.tabularFigures()],
+                            fontFeatures: const [
+                              ui.FontFeature.tabularFigures(),
+                            ],
                           ),
                         ),
                       ],
@@ -375,7 +390,8 @@ class _CurvePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final h = size.height;
-    double yOf(double db) => pad + (kEqMaxDb - db) / (2 * kEqMaxDb) * (h - 2 * pad);
+    double yOf(double db) =>
+        pad + (kEqMaxDb - db) / (2 * kEqMaxDb) * (h - 2 * pad);
     final zero = yOf(0);
     final color = enabled ? accent : ink.withValues(alpha: 0.35);
 
@@ -458,9 +474,17 @@ class _CurvePainter extends CustomPainter {
       final p = Offset(xOf(i), yOf(gains[i]));
       final big = active == i;
       if (big) {
-        canvas.drawCircle(p, 20, Paint()..color = color.withValues(alpha: 0.18));
+        canvas.drawCircle(
+          p,
+          20,
+          Paint()..color = color.withValues(alpha: 0.18),
+        );
       }
-      canvas.drawCircle(p.translate(0, 1.5), big ? 12 : 10, Paint()..color = const Color(0x33000000));
+      canvas.drawCircle(
+        p.translate(0, 1.5),
+        big ? 12 : 10,
+        Paint()..color = const Color(0x33000000),
+      );
       canvas.drawCircle(p, big ? 12 : 10, Paint()..color = knob);
       canvas.drawCircle(
         p,
@@ -478,7 +502,11 @@ class _CurvePainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: _db(gains[i]),
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: paper),
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: paper,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -567,7 +595,9 @@ class _PresetCardState extends State<_PresetCard> {
                   size: Size.infinite,
                   painter: _MiniCurvePainter(
                     gains: widget.gains,
-                    color: sel ? c.accent : c.textPrimary.withValues(alpha: 0.55),
+                    color: sel
+                        ? c.accent
+                        : c.textPrimary.withValues(alpha: 0.55),
                     zero: c.textPrimary.withValues(alpha: 0.15),
                   ),
                 ),
@@ -580,7 +610,9 @@ class _PresetCardState extends State<_PresetCard> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: sel ? FontWeight.w700 : FontWeight.w600,
-                  color: sel ? c.textPrimary : c.textPrimary.withValues(alpha: 0.85),
+                  color: sel
+                      ? c.textPrimary
+                      : c.textPrimary.withValues(alpha: 0.85),
                 ),
               ),
             ],
@@ -592,7 +624,11 @@ class _PresetCardState extends State<_PresetCard> {
 }
 
 class _MiniCurvePainter extends CustomPainter {
-  _MiniCurvePainter({required this.gains, required this.color, required this.zero});
+  _MiniCurvePainter({
+    required this.gains,
+    required this.color,
+    required this.zero,
+  });
   final List<double> gains;
   final Color color, zero;
 
@@ -659,7 +695,11 @@ class _PillButton extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 label,
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.accent),
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: c.accent,
+                ),
               ),
             ],
           ),

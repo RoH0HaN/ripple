@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassProgressIndicator;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassProgressIndicator;
 
 import '../player/equalizer.dart';
 import '../player/equalizer_screen.dart';
@@ -56,34 +57,34 @@ class SettingsScreen extends ConsumerWidget {
         PopIn(
           index: 1,
           child: _Group(
-          children: [
-            _Row(
-              title: 'Theme',
-              height: 60,
-              trailing: Segmented<ThemeMode>(
-                values: ThemeMode.values,
-                selected: settings.themeMode,
-                label: (m) => m.name[0].toUpperCase() + m.name.substring(1),
-                onSelect: notifier.setThemeMode,
+            children: [
+              _Row(
+                title: 'Theme',
+                height: 60,
+                trailing: Segmented<ThemeMode>(
+                  values: ThemeMode.values,
+                  selected: settings.themeMode,
+                  label: (m) => m.name[0].toUpperCase() + m.name.substring(1),
+                  onSelect: notifier.setThemeMode,
+                ),
               ),
-            ),
-            _Row(
-              title: 'Accent colour',
-              trailing: _Swatches(
-                selected: settings.accent,
-                onSelect: notifier.setAccent,
+              _Row(
+                title: 'Accent colour',
+                trailing: _Swatches(
+                  selected: settings.accent,
+                  onSelect: notifier.setAccent,
+                ),
               ),
-            ),
-            _Row(
-              title: 'Colours follow album art',
-              subtitle: 'Background glows match each song',
-              trailing: RippleSwitch(
-                value: settings.followArt,
-                onChanged: notifier.setFollowArt,
+              _Row(
+                title: 'Colours follow album art',
+                subtitle: 'Background glows match each song',
+                trailing: RippleSwitch(
+                  value: settings.followArt,
+                  onChanged: notifier.setFollowArt,
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
         ),
 
         // ---------- Playback ----------
@@ -91,18 +92,19 @@ class SettingsScreen extends ConsumerWidget {
         PopIn(
           index: 2,
           child: _Group(
-          children: [
-            _Row(
-              title: 'Equalizer',
-              trailing: _Value(ref.watch(equalizerProvider).label),
-              onTap: () => Navigator.of(context).push(EqualizerScreen.route()),
-            ),
-            const _Row(
-              title: 'Remember position',
-              subtitle: 'For files longer than 20 minutes',
-            ),
-          ],
-        ),
+            children: [
+              _Row(
+                title: 'Equalizer',
+                trailing: _Value(ref.watch(equalizerProvider).label),
+                onTap: () =>
+                    Navigator.of(context).push(EqualizerScreen.route()),
+              ),
+              const _Row(
+                title: 'Remember position',
+                subtitle: 'For files longer than 20 minutes',
+              ),
+            ],
+          ),
         ),
 
         // ---------- Library ----------
@@ -110,27 +112,31 @@ class SettingsScreen extends ConsumerWidget {
         PopIn(
           index: 3,
           child: _Group(
-          children: [
-            _Row(
-              title: 'Hide short audio',
-              subtitle: 'Skips voice notes and ringtones under 30 s',
-              trailing: RippleSwitch(
-                value: settings.hideShortAudio,
-                onChanged: notifier.setHideShortAudio,
+            children: [
+              _Row(
+                title: 'Hide short audio',
+                subtitle: 'Skips voice notes and ringtones under 30 s',
+                trailing: RippleSwitch(
+                  value: settings.hideShortAudio,
+                  onChanged: notifier.setHideShortAudio,
+                ),
               ),
-            ),
-            _Row(
-              title: 'Rescan library',
-              trailing: _Value(
-                songCount == null ? 'Scanning…' : '$songCount songs',
+              _Row(
+                title: 'Rescan library',
+                trailing: _Value(
+                  songCount == null ? 'Scanning…' : '$songCount songs',
+                ),
+                onTap: () {
+                  ref.invalidate(songsProvider);
+                  showToast(
+                    context,
+                    'Rescanning your music',
+                    icon: RippleIcons.refresh,
+                  );
+                },
               ),
-              onTap: () {
-                ref.invalidate(songsProvider);
-                showToast(context, 'Rescanning your music', icon: RippleIcons.refresh);
-              },
-            ),
-          ],
-        ),
+            ],
+          ),
         ),
 
         // ---------- Listen Together ----------
@@ -176,17 +182,29 @@ class _AboutGroup extends ConsumerWidget {
     if (!ok || !context.mounted) return;
     showToast(context, 'Deleting your account…', icon: RippleIcons.waiting);
     try {
-      await ref.read(togetherProvider.notifier).leave(); // end any session first
+      await ref
+          .read(togetherProvider.notifier)
+          .leave(); // end any session first
       await ref.read(authServiceProvider).deleteAccount();
       ref.invalidate(premiumStatusProvider);
       if (context.mounted) {
-        showToast(context, 'Your account has been deleted', icon: RippleIcons.check);
+        showToast(
+          context,
+          'Your account has been deleted',
+          icon: RippleIcons.check,
+        );
       }
     } on PremiumException catch (e) {
-      if (context.mounted) showToast(context, e.message, icon: RippleIcons.error);
+      if (context.mounted) {
+        showToast(context, e.message, icon: RippleIcons.error);
+      }
     } catch (e) {
       if (context.mounted) {
-        showToast(context, 'Couldn\'t delete your account. Check your internet.', icon: RippleIcons.error);
+        showToast(
+          context,
+          'Couldn\'t delete your account. Check your internet.',
+          icon: RippleIcons.error,
+        );
       }
     }
   }
@@ -202,18 +220,24 @@ class _AboutGroup extends ConsumerWidget {
         _Row(
           title: 'Privacy Policy',
           trailing: chevron(),
-          onTap: () => Navigator.of(context).push(LegalScreen.route(LegalDoc.privacy)),
+          onTap: () =>
+              Navigator.of(context).push(LegalScreen.route(LegalDoc.privacy)),
         ),
         _Row(
           title: 'Terms of Service',
           trailing: chevron(),
-          onTap: () => Navigator.of(context).push(LegalScreen.route(LegalDoc.terms)),
+          onTap: () =>
+              Navigator.of(context).push(LegalScreen.route(LegalDoc.terms)),
         ),
         _Row(
           title: 'Contact',
           subtitle: _contactEmail,
           height: 64,
-          trailing: RippleIcon(RippleIcons.copy, size: 16, color: c.textSecondary),
+          trailing: RippleIcon(
+            RippleIcons.copy,
+            size: 16,
+            color: c.textSecondary,
+          ),
           onTap: () => _copyEmail(context),
         ),
         if (signedIn)
@@ -230,8 +254,18 @@ class _AboutGroup extends ConsumerWidget {
 // ---------------- Listen Together: long distance (Premium) ----------------
 
 const _monthNames = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 String _date(DateTime d) => '${d.day} ${_monthNames[d.month - 1]}';
 
@@ -267,10 +301,16 @@ class _LongDistanceGroup extends ConsumerWidget {
       }
       return true;
     } on PremiumException catch (e) {
-      if (context.mounted) showToast(context, e.message, icon: RippleIcons.error);
+      if (context.mounted) {
+        showToast(context, e.message, icon: RippleIcons.error);
+      }
     } catch (_) {
       if (context.mounted) {
-        showToast(context, 'Couldn\'t reach Ripple. Check your internet.', icon: RippleIcons.error);
+        showToast(
+          context,
+          'Couldn\'t reach Ripple. Check your internet.',
+          icon: RippleIcons.error,
+        );
       }
     }
     return false;
@@ -299,7 +339,9 @@ class _LongDistanceGroup extends ConsumerWidget {
       premiumLabel = switch (status.via) {
         PremiumVia.allowlist => 'Active',
         PremiumVia.partner =>
-          until == null ? 'From your partner' : 'From partner · until ${_date(until)}',
+          until == null
+              ? 'From your partner'
+              : 'From partner · until ${_date(until)}',
         _ => until == null ? 'Active' : 'Until ${_date(until)}',
       };
     }
@@ -326,7 +368,11 @@ class _LongDistanceGroup extends ConsumerWidget {
               }
               if (on && !active) {
                 if (!signedIn) {
-                  showToast(context, 'Sign in to use long-distance mode', icon: RippleIcons.error);
+                  showToast(
+                    context,
+                    'Sign in to use long-distance mode',
+                    icon: RippleIcons.error,
+                  );
                   return;
                 }
                 if (!await _redeem(context, ref)) return;
@@ -345,13 +391,21 @@ class _LongDistanceGroup extends ConsumerWidget {
             title: 'Get Premium',
             subtitle: '₹50 per user / month · email $_contactEmail',
             height: 64,
-            trailing: RippleIcon(RippleIcons.copy, size: 16, color: c.textSecondary),
+            trailing: RippleIcon(
+              RippleIcons.copy,
+              size: 16,
+              color: c.textSecondary,
+            ),
             onTap: () => _copyEmail(context),
           ),
         if (signedIn)
           _Row(
             title: 'Redeem a promo code',
-            trailing: RippleIcon(RippleIcons.chevronRight, size: 16, color: c.textSecondary),
+            trailing: RippleIcon(
+              RippleIcons.chevronRight,
+              size: 16,
+              color: c.textSecondary,
+            ),
             onTap: () => _redeem(context, ref),
           ),
       ],
@@ -388,7 +442,11 @@ class _UpdatesGroup extends ConsumerWidget {
       status = _Row(
         title: 'Couldn\'t check for updates',
         subtitle: 'Tap to try again',
-        trailing: RippleIcon(RippleIcons.refresh, size: 18, color: c.textSecondary),
+        trailing: RippleIcon(
+          RippleIcons.refresh,
+          size: 18,
+          color: c.textSecondary,
+        ),
         onTap: () => ref.invalidate(updateCheckProvider),
       );
     } else if (update == null) {
@@ -404,7 +462,10 @@ class _UpdatesGroup extends ConsumerWidget {
 
     return _Group(
       children: [
-        _Row(title: 'Current version', trailing: _Value(version, chevron: false)),
+        _Row(
+          title: 'Current version',
+          trailing: _Value(version, chevron: false),
+        ),
         status,
       ],
     );
@@ -419,7 +480,8 @@ class _UpdateAvailable extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final busy = progress.phase == UpdatePhase.downloading ||
+    final busy =
+        progress.phase == UpdatePhase.downloading ||
         progress.phase == UpdatePhase.installing;
     final subtitle = switch (progress.phase) {
       UpdatePhase.downloading =>
@@ -441,7 +503,10 @@ class _UpdateAvailable extends ConsumerWidget {
                   children: [
                     Text(
                       'Ripple ${update.version} is available',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -655,7 +720,10 @@ class _Swatches extends StatelessWidget {
                     boxShadow: a == selected
                         ? [
                             BoxShadow(color: c.textPrimary, spreadRadius: 4),
-                            BoxShadow(color: pageBackground(context), spreadRadius: 2),
+                            BoxShadow(
+                              color: pageBackground(context),
+                              spreadRadius: 2,
+                            ),
                           ]
                         : const [],
                   ),

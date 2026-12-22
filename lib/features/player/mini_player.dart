@@ -12,6 +12,7 @@ import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/surfaces.dart';
 import 'now_playing_screen.dart';
 import 'player_providers.dart';
+import '../together/jam_providers.dart';
 
 /// Floating glass pill: cover, title, play/pause.
 ///
@@ -40,13 +41,17 @@ class MiniPlayer extends ConsumerWidget {
     final height = accessory ? 54.0 : 64.0;
     final art = inline ? 32.0 : (accessory ? 38.0 : 44.0);
 
+    // In someone else's Jam the host runs the music: buttons are off.
+    final locked = ref.watch(jamControlsLockedProvider) != null;
     Widget control(IconData icon, VoidCallback onTap, {double size = 22}) =>
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () {
-            HapticFeedback.lightImpact();
-            onTap();
-          },
+          onTap: locked
+              ? null
+              : () {
+                  HapticFeedback.lightImpact();
+                  onTap();
+                },
           child: SizedBox(
             width: 40,
             height: 44,
@@ -62,7 +67,7 @@ class MiniPlayer extends ConsumerWidget {
                   icon,
                   key: ValueKey(icon),
                   size: size,
-                  color: c.textPrimary,
+                  color: c.textPrimary.withValues(alpha: locked ? 0.3 : 1),
                 ),
               ),
             ),

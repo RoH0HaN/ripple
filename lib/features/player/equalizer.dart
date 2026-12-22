@@ -85,7 +85,9 @@ class EqualizerController extends Notifier<EqState> {
     });
     final player = ref.read(audioHandlerProvider).player;
     _sessionSub = player.androidAudioSessionIdStream.listen((id) {
-      if (id != null && id != 0 && id != _session) unawaited(_attach(id));
+      if (id != null && id != 0 && id != _session) {
+        unawaited(_attach(id));
+      }
     });
     unawaited(_load());
     return const EqState();
@@ -99,13 +101,18 @@ class EqualizerController extends Notifier<EqState> {
     var custom = const <double>[0, 0, 0, 0, 0];
     try {
       if (raw != null) {
-        final list = (jsonDecode(raw) as List).map((v) => (v as num).toDouble()).toList();
+        final list = (jsonDecode(raw) as List)
+            .map((v) => (v as num).toDouble())
+            .toList();
         if (list.length == kEqFrequencies.length) custom = list;
       }
     } catch (_) {}
     state = EqState(
       enabled: on,
-      preset: EqPreset.values.firstWhere((p) => p.name == name, orElse: () => EqPreset.flat),
+      preset: EqPreset.values.firstWhere(
+        (p) => p.name == name,
+        orElse: () => EqPreset.flat,
+      ),
       custom: custom,
     );
     await _apply();
@@ -115,7 +122,9 @@ class EqualizerController extends Notifier<EqState> {
   Future<void> _attach(int session) async {
     _session = session;
     try {
-      final r = await _channel.invokeMapMethod<String, Object?>('attach', {'session': session});
+      final r = await _channel.invokeMapMethod<String, Object?>('attach', {
+        'session': session,
+      });
       if (r == null) return;
       _min = (r['min'] as num).toDouble();
       _max = (r['max'] as num).toDouble();
@@ -132,7 +141,8 @@ class EqualizerController extends Notifier<EqState> {
 
   /// Moving a band makes your own "Custom" setting from where you were.
   void setBand(int i, double db) {
-    final gains = [...state.gains]..[i] = db.clamp(-kEqMaxDb, kEqMaxDb).toDouble();
+    final gains = [...state.gains]
+      ..[i] = db.clamp(-kEqMaxDb, kEqMaxDb).toDouble();
     _set(state.copyWith(preset: EqPreset.custom, custom: gains, enabled: true));
   }
 
@@ -167,7 +177,8 @@ class EqualizerController extends Notifier<EqState> {
         await _channel.invokeMethod<void>('apply', {
           'enabled': state.enabled,
           'gains': [
-            for (final hz in bands) _gainAt(gains, hz).clamp(_min, _max).toDouble(),
+            for (final hz in bands)
+              _gainAt(gains, hz).clamp(_min, _max).toDouble(),
           ],
         });
       } while (_again);

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/push/push.dart';
@@ -8,6 +9,7 @@ import '../library/library_providers.dart';
 import '../player/player_providers.dart';
 import 'data/peer_link.dart';
 import 'data/sync_engine.dart';
+import 'jam_providers.dart';
 import 'pairing_providers.dart';
 
 /// The shared session document for our pair, live.
@@ -44,7 +46,10 @@ final togetherProvider = NotifierProvider<TogetherController, TogetherSession?>(
 class TogetherController extends Notifier<TogetherSession?> {
   @override
   TogetherSession? build() {
-    ref.onDispose(() => state?.close());
+    ref.onDispose(() {
+      if (state != null) debugPrint('Together: session closed (app part disposed)');
+      state?.close();
+    });
     return null;
   }
 
@@ -81,6 +86,13 @@ class TogetherController extends Notifier<TogetherSession?> {
   Future<void> join() => _open(host: false);
 
   Future<void> _open({required bool host}) async {
+    // One shared-listening thing at a time.
+    if (ref.read(jamProvider) != null) {
+      throw StateError('Leave the Jam first');
+    }
+    if (state != null) {
+      debugPrint('Together: closing the old session to ${host ? 'start' : 'join'} again');
+    }
     await state?.close();
     state = null;
     final session = await _newSession();
@@ -99,7 +111,8 @@ class TogetherController extends Notifier<TogetherSession?> {
         await session.sync.start();
         await session.link.join();
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Together: ${host ? 'start' : 'join'} failed: $e');
       await session.close();
       state = null;
       rethrow;
@@ -108,6 +121,7 @@ class TogetherController extends Notifier<TogetherSession?> {
 
   /// Leave and end the session for both phones.
   Future<void> leave() async {
+    debugPrint('Together: Leave tapped');
     final session = state;
     state = null;
     // Left before they joined: take back the invite on their phone.

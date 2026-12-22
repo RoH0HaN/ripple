@@ -57,13 +57,13 @@ final appGlowsProvider = Provider<List<Color>>((ref) {
 });
 
 /// Glows for an album / playlist page: its own cover's colours.
-final coverGlowsProvider = Provider.family<List<Color>, ({int? id, String title})>((
-  ref,
-  cover,
-) {
-  final follow = ref.watch(settingsProvider.select((s) => s.followArt));
-  final id = cover.id;
-  if (!follow || id == null) return ref.watch(appGlowsProvider);
-  return ref.watch(glowColorsProvider((id: id, title: cover.title))).value ??
-      ref.watch(appGlowsProvider);
-});
+final coverGlowsProvider =
+    Provider.family<List<Color>, ({int? id, String title})>((ref, cover) {
+      final follow = ref.watch(settingsProvider.select((s) => s.followArt));
+      final id = cover.id;
+      if (!follow || id == null) return ref.watch(appGlowsProvider);
+      return ref
+              .watch(glowColorsProvider((id: id, title: cover.title)))
+              .value ??
+          ref.watch(appGlowsProvider);
+    });

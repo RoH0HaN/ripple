@@ -36,9 +36,24 @@ class GlowBackground extends StatelessWidget {
             child: RepaintBoundary(
               child: Stack(
                 children: [
-                  _blob(glows[0], const Alignment(-1.4, -0.8), 360, c.glowOpacity),
-                  _blob(glows[1], const Alignment(1.5, 0.1), 380, c.glowOpacity),
-                  _blob(glows[2], const Alignment(-0.6, 1.35), 320, c.glowOpacity * 0.8),
+                  _blob(
+                    glows[0],
+                    const Alignment(-1.4, -0.8),
+                    360,
+                    c.glowOpacity,
+                  ),
+                  _blob(
+                    glows[1],
+                    const Alignment(1.5, 0.1),
+                    380,
+                    c.glowOpacity,
+                  ),
+                  _blob(
+                    glows[2],
+                    const Alignment(-0.6, 1.35),
+                    320,
+                    c.glowOpacity * 0.8,
+                  ),
                 ],
               ),
             ),

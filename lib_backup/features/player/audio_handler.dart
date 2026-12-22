@@ -1,0 +1,511 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
+import 'package:just_audio/just_audio.dart';
+
+import '../../core/database/app_database.dart';
+import '../library/data/song.dart';
+import '../library/data/artwork_source.dart';
+
+/// The heart of playback. audio_service runs it in a foreground service,
+/// so music keeps playing with the screen off, and it powers the
+/// notification, lock screen and headphone buttons.
+class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
+  RippleAudioHandler(this.db) {
+    _init();
+  }
+
+  final AppDatabase db;
+  // No audio effects inside the player: they broke loading. The equalizer
+  // attaches to the player's sound from the Android side instead (see
+  // equalizer.dart and MainActivity.kt).
+  final AudioPlayer player = AudioPlayer();
+
+  /// Files at least this long remember where you stopped.
+  static const longFile = Duration(minutes: 20);
+
+  Timer? _saveTimer;
+  // The song _onSongChanged last handled. The player repeats events
+  // (after seeks, queue edits), so we only react when the song changes.
+  String? _handledItemId;
+
+  Future<void> _init() async {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+
+    player.playbackEventStream.listen(
+      (_) => _broadcastState(),
+      onError: (Object e, StackTrace st) => _broadcastState(),
+    );
+    player.playingStream.listen((playing) {
+      _broadcastState();
+      if (!playing) _saveProgress(); // save immediately when paused
+    });
+    player.shuffleModeEnabledStream.listen((_) => _broadcastState());
+    player.loopModeStream.listen((_) => _broadcastState());
+    player.currentIndexStream.listen(_onSongChanged);
+
+    // While playing, save progress every 5 seconds.
+    _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (player.playing) _saveProgress();
+    });
+  }
+
+  // ---------------- Loading songs ----------------
+
+  /// Play [songs] as the queue, starting at [index].
+  /// Jam guest: tapping a song (or Play / Shuffle on a list) offers to add
+  /// it to the Jam instead of playing it here, which would take this phone
+  /// out of sync. [songs] are the songs to add, in order. true = handled.
+  bool Function(
+    List<Song> songs, {
+    required bool whole,
+    required bool shuffled,
+  })?
+  interceptPlay;
+
+  /// [whole]: the list's Play button (all of it), not a tap on one song.
+  Future<void> playSongs(
+    List<Song> songs,
+    int index, {
+    bool whole = false,
+  }) async {
+    if (songs.isEmpty) return;
+    final intercept = interceptPlay;
+    if (intercept != null &&
+        intercept(
+          whole ? songs : [songs[index]],
+          whole: whole,
+          shuffled: false,
+        )) {
+      return;
+    }
+    await _load(songs, index, Duration.zero);
+    player.play(); // not awaited: completes only when playback stops
+  }
+
+  /// "Shuffle" button: start at a random song with shuffle on.
+  Future<void> playShuffled(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    final intercept = interceptPlay;
+    if (intercept != null &&
+        intercept([...songs]..shuffle(), whole: true, shuffled: true)) {
+      return;
+    }
+    await playSongs(songs, Random().nextInt(songs.length));
+    await setShuffleMode(AudioServiceShuffleMode.all);
+  }
+
+  /// Put back the queue from last time (paused), if nothing is loaded yet.
+  Future<void> restoreLastSession(List<Song> library) async {
+    if (mediaItem.value != null) return;
+    final raw = await db.readValue('last.queue');
+    if (raw == null) return;
+
+    final byId = {for (final s in library) s.id: s};
+    // (Songs a Jam guest sent aren't saved: their files are temporary.)
+    final ids = (jsonDecode(raw) as List).whereType<int>();
+    final songs = [for (final id in ids) ?byId[id]];
+    if (songs.isEmpty) return;
+
+    final index = (int.tryParse(await db.readValue('last.index') ?? '') ?? 0)
+        .clamp(0, songs.length - 1);
+    final position = Duration(
+      milliseconds:
+          int.tryParse(await db.readValue('last.position') ?? '') ?? 0,
+    );
+    await _load(songs, index, position);
+  }
+
+  Future<void> _load(List<Song> songs, int index, Duration position) async {
+    final items = songs.map(_toMediaItem).toList();
+
+    // A long file starting from zero? Start where we stopped last time.
+    var start = position;
+    final first = songs[index];
+    if (start == Duration.zero && first.duration >= longFile) {
+      start = await db.resumePositionFor(first.id) ?? Duration.zero;
+    }
+
+    // Mark this song as handled, so _onSongChanged doesn't seek again.
+    _handledItemId = items[index].id;
+
+    queue.add(items);
+    mediaItem.add(items[index]);
+    unawaited(_attachArt(items[index]));
+    await db.writeValue(
+      'last.queue',
+      jsonEncode([for (final s in songs) s.id]),
+    );
+    await db.writeValue('last.index', '$index');
+    await player.setAudioSources(
+      [for (final s in songs) AudioSource.uri(Uri.parse(s.uri))],
+      initialIndex: index,
+      initialPosition: start,
+    );
+  }
+
+  /// Listen Together, on the partner's phone: play a song that was sent
+  /// over. It's a temporary file, so it's not saved as "last session".
+  Future<void> loadRemote({
+    required String path,
+    required String title,
+    required String artist,
+    required Duration duration,
+    Uri? artUri,
+  }) async {
+    final item = MediaItem(
+      id: Uri.file(path).toString(),
+      title: title,
+      artist: artist,
+      duration: duration,
+      artUri: artUri,
+      extras: const {'remote': true},
+    );
+    _handledItemId = item.id;
+    queue.add([item]);
+    mediaItem.add(item);
+    await player.setAudioSources([AudioSource.file(path)], initialIndex: 0);
+  }
+
+  // ---------------- Remembering ----------------
+
+  Future<void> _onSongChanged(int? index) async {
+    final items = queue.value;
+    if (index == null || index >= items.length) return;
+    final item = items[index];
+
+    // Same song as before (a seek, a reorder…)? Nothing to do.
+    if (item.id == _handledItemId) return;
+    _handledItemId = item.id;
+
+    mediaItem.add(item);
+    unawaited(_attachArt(item));
+    await db.writeValue('last.index', '$index');
+
+    // Moved onto a long file by itself (next / previous / auto-advance)?
+    final id = item.extras?['songId'] as int?;
+    final duration = item.duration;
+    if (id == null || duration == null || duration < longFile) return;
+
+    final saved = await db.resumePositionFor(id);
+    // Still the same song after the database read?
+    final stillHere = mediaItem.value?.id == item.id;
+    if (saved != null && saved > const Duration(seconds: 5) && stillHere) {
+      await player.seek(saved);
+    }
+  }
+
+  Future<void> _saveProgress() async {
+    final item = mediaItem.value;
+    if (item == null) return;
+    if (item.extras?['remote'] == true) return; // a song sent by the partner
+    final position = player.position;
+    await db.writeValue('last.position', '${position.inMilliseconds}');
+
+    final id = item.extras?['songId'] as int?;
+    final duration = player.duration ?? item.duration;
+    if (id == null || duration == null || duration < longFile) return;
+
+    // Within the last 30 seconds counts as finished.
+    if (duration - position < const Duration(seconds: 30)) {
+      await db.clearResumePosition(id);
+    } else if (position > const Duration(seconds: 5)) {
+      await db.saveResumePosition(id, position);
+    }
+  }
+
+  /// Give the notification / lock screen the song's cover (if it has one).
+  Future<void> _attachArt(MediaItem item) async {
+    final id = item.extras?['songId'] as int?;
+    if (id == null) return;
+    final uri = await ArtworkSource.fileFor(id);
+    // Still the same song? (You may have skipped while it loaded.)
+    if (uri != null && mediaItem.value?.id == item.id) {
+      mediaItem.add(item.copyWith(artUri: uri));
+    }
+  }
+
+  // ---------------- Queue editing ----------------
+
+  /// Songs that play after the current one, in real play order.
+  /// `index` is the song's position in [queue].
+  List<({int index, MediaItem item})> upNext() {
+    final items = queue.value;
+    final current = player.currentIndex;
+    if (current == null) return const [];
+
+    // Shuffle off: play order is simply our queue order, which we always
+    // keep up to date ourselves. Shuffle on: ask the player for its order.
+    final order = player.shuffleModeEnabled
+        ? player.effectiveIndices
+        : [for (var i = 0; i < items.length; i++) i];
+
+    final pos = order.indexOf(current);
+    if (pos < 0) return const [];
+    return [
+      for (final i in order.skip(pos + 1))
+        if (i < items.length) (index: i, item: items[i]),
+    ];
+  }
+
+  Future<void> removeFromQueue(int index) async {
+    if (index == player.currentIndex) return; // never remove the playing song
+    queue.add([...queue.value]..removeAt(index));
+    await player.removeAudioSourceAt(index);
+    await _saveQueue();
+  }
+
+  Future<void> moveInQueue(int from, int to) async {
+    if (from == to) return;
+    final items = [...queue.value];
+    final moved = items.removeAt(from);
+    items.insert(to, moved);
+    queue.add(items);
+
+    // Remove + insert instead of moveAudioSource: these have clear,
+    // list-like index rules, so the player always matches our list.
+    await player.removeAudioSourceAt(from);
+    await player.insertAudioSource(to, AudioSource.uri(Uri.parse(moved.id)));
+    await _saveQueue();
+  }
+
+  /// "Clear Up Next": keep only the song that's playing.
+  Future<void> clearUpNext() async {
+    final current = player.currentIndex;
+    final items = queue.value;
+    if (current == null || items.length <= 1) return;
+    queue.add([items[current]]);
+    if (current + 1 < items.length) {
+      await player.removeAudioSourceRange(current + 1, items.length);
+    }
+    if (current > 0) await player.removeAudioSourceRange(0, current);
+    await _saveQueue();
+  }
+
+  /// Library song ids in play order, starting with the one playing.
+  List<int> playOrderSongIds() {
+    final current = player.currentIndex;
+    final items = queue.value;
+    if (current == null || current >= items.length) return const [];
+    return [
+      for (final m in [items[current], for (final e in upNext()) e.item])
+        if (m.extras?['songId'] case final int id) id,
+    ];
+  }
+
+  Future<void> _saveQueue() async {
+    await db.writeValue(
+      'last.queue',
+      jsonEncode([
+        for (final m in queue.value)
+          if (m.extras?['songId'] case final int id) id,
+      ]),
+    );
+    // Index among the saved (library) songs only.
+    final current = player.currentIndex ?? 0;
+    var index = 0;
+    for (var i = 0; i < current && i < queue.value.length; i++) {
+      if (queue.value[i].extras?['songId'] is int) index++;
+    }
+    await db.writeValue('last.index', '$index');
+  }
+
+  /// Insert right after the current song.
+  Future<void> playNext(Song song) async {
+    final current = player.currentIndex;
+    if (queue.value.isEmpty || current == null) return playSongs([song], 0);
+    final at = current + 1;
+    queue.add([...queue.value]..insert(at, _toMediaItem(song)));
+    await player.insertAudioSource(at, AudioSource.uri(Uri.parse(song.uri)));
+    await _saveQueue();
+  }
+
+  /// Jam host: a song a guest sent (a temporary file), at the end of the
+  /// queue. With nothing playing, it starts right away.
+  Future<void> addJamFile({
+    required String path,
+    required String title,
+    required String artist,
+    required Duration duration,
+    Uri? artUri,
+    String? addedBy,
+    String? addedByUid,
+  }) async {
+    final item = MediaItem(
+      id: Uri.file(path).toString(),
+      title: title,
+      artist: artist,
+      duration: duration,
+      artUri: artUri,
+      extras: {
+        'remote': true,
+        'jamPath': path,
+        'addedBy': ?addedBy,
+        'addedByUid': ?addedByUid,
+      },
+    );
+    if (queue.value.isEmpty || player.currentIndex == null) {
+      _handledItemId = item.id;
+      queue.add([item]);
+      mediaItem.add(item);
+      await player.setAudioSources([AudioSource.file(path)], initialIndex: 0);
+      player.play(); // not awaited: completes only when playback stops
+      return;
+    }
+    queue.add([...queue.value, item]);
+    await player.addAudioSource(AudioSource.file(path));
+    await _saveQueue();
+  }
+
+  /// Add to the end of the queue. [addedBy]: a partner / Jam guest who
+  /// added it (shown in their shared Up Next).
+  Future<void> addToQueue(
+    Song song, {
+    String? addedBy,
+    String? addedByUid,
+  }) async {
+    final item = _toMediaItem(song, addedBy: addedBy, addedByUid: addedByUid);
+    if (queue.value.isEmpty || player.currentIndex == null) {
+      // Nothing loaded: start with this song (and keep its "added by").
+      await _load([song], 0, Duration.zero);
+      queue.add([item]);
+      mediaItem.add(item);
+      player.play(); // not awaited: completes only when playback stops
+      return;
+    }
+    queue.add([...queue.value, item]);
+    await player.addAudioSource(AudioSource.uri(Uri.parse(song.uri)));
+    await _saveQueue();
+  }
+
+  // ---------------- Controls ----------------
+
+  /// Listen Together, on the partner's phone: when set, play / pause /
+  /// seek / next / previous go to the host phone instead of happening here
+  /// (from the app, the notification, headphones…). The host's music then
+  /// comes back in sync. Returns false when it couldn't send: act locally.
+  bool Function(String action, Duration? position)? remote;
+
+  bool _forward(String action, [Duration? position]) =>
+      remote?.call(action, position) ?? false;
+
+  @override
+  Future<void> play() async {
+    if (_forward('play')) return;
+    await player.play();
+  }
+
+  @override
+  Future<void> pause() async {
+    if (_forward('pause')) return;
+    await player.pause();
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    if (_forward('seek', position)) return;
+    await player.seek(position);
+  }
+
+  @override
+  Future<void> skipToNext() async {
+    if (_forward('next')) return;
+    await player.seekToNext();
+  }
+
+  @override
+  Future<void> skipToPrevious() async {
+    if (_forward('previous')) return;
+    if (player.position > const Duration(seconds: 3)) {
+      await player.seek(Duration.zero);
+    } else {
+      await player.seekToPrevious();
+    }
+  }
+
+  @override
+  Future<void> skipToQueueItem(int index) =>
+      player.seek(Duration.zero, index: index);
+
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
+    final on = shuffleMode != AudioServiceShuffleMode.none;
+    // No player.shuffle() here: on Android it changes the order Next/Prev
+    // use but not the one the player follows when a song ends, so the two
+    // drifted apart. Each queue already gets its own random order when it's
+    // loaded, and Android keeps that one in step with ours.
+    await player.setShuffleModeEnabled(on);
+  }
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) =>
+      player.setLoopMode(switch (repeatMode) {
+        AudioServiceRepeatMode.none => LoopMode.off,
+        AudioServiceRepeatMode.one => LoopMode.one,
+        AudioServiceRepeatMode.all ||
+        AudioServiceRepeatMode.group => LoopMode.all,
+      });
+
+  @override
+  Future<void> stop() async {
+    await _saveProgress();
+    _saveTimer?.cancel();
+    await player.stop();
+    await super.stop();
+  }
+
+  // ---------------- Notification state ----------------
+
+  void _broadcastState() {
+    final playing = player.playing;
+    playbackState.add(
+      PlaybackState(
+        controls: [
+          MediaControl.skipToPrevious,
+          if (playing) MediaControl.pause else MediaControl.play,
+          MediaControl.skipToNext,
+        ],
+        systemActions: const {MediaAction.seek},
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState: switch (player.processingState) {
+          ProcessingState.idle => AudioProcessingState.idle,
+          ProcessingState.loading => AudioProcessingState.loading,
+          ProcessingState.buffering => AudioProcessingState.buffering,
+          ProcessingState.ready => AudioProcessingState.ready,
+          ProcessingState.completed => AudioProcessingState.completed,
+        },
+        playing: playing,
+        updatePosition: player.position,
+        bufferedPosition: player.bufferedPosition,
+        speed: player.speed,
+        queueIndex: player.currentIndex,
+        shuffleMode: player.shuffleModeEnabled
+            ? AudioServiceShuffleMode.all
+            : AudioServiceShuffleMode.none,
+        repeatMode: switch (player.loopMode) {
+          LoopMode.off => AudioServiceRepeatMode.none,
+          LoopMode.one => AudioServiceRepeatMode.one,
+          LoopMode.all => AudioServiceRepeatMode.all,
+        },
+      ),
+    );
+  }
+
+  MediaItem _toMediaItem(Song s, {String? addedBy, String? addedByUid}) =>
+      MediaItem(
+        id: s.uri,
+        title: s.title,
+        artist: s.artist,
+        album: s.album,
+        duration: s.duration,
+        extras: {
+          'songId': s.id,
+          'addedBy': ?addedBy,
+          'addedByUid': ?addedByUid,
+        },
+      );
+}

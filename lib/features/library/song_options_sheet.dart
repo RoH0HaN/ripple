@@ -14,6 +14,8 @@ import 'collection_screen.dart';
 import 'data/collections.dart';
 import 'data/song.dart';
 import 'library_providers.dart';
+import '../together/jam_providers.dart';
+import '../together/remote_listening.dart';
 
 /// One row in an action sheet.
 typedef SheetAction = ({
@@ -95,7 +97,11 @@ class _SheetPanel extends StatelessWidget {
             borderRadius: BorderRadius.circular(34),
             border: Border.all(color: c.glassEdge),
             boxShadow: const [
-              BoxShadow(color: Color(0x40000000), blurRadius: 30, offset: Offset(0, 10)),
+              BoxShadow(
+                color: Color(0x40000000),
+                blurRadius: 30,
+                offset: Offset(0, 10),
+              ),
             ],
           ),
           child: Column(
@@ -143,22 +149,48 @@ Future<void> showSongOptions(
       .where((a) => a.name == firstArtist)
       .firstOrNull;
   final navigator = Navigator.of(context);
+  // In someone else's Jam: songs go to the host's queue, never to yours.
+  final remote = remoteListeningOf(ref.read(jamProvider));
+  final remoteSync = remote?.sync;
 
   return showActionSheet(
     context,
     header: _SongHeader(song: song),
     title: song.title,
     message: '${song.artist} · ${formatDuration(song.duration)}',
-    from: from, // the ••• button grows the sheet; a long-pressed row slides it up
+    from:
+        from, // the ••• button grows the sheet; a long-pressed row slides it up
     actions: [
-      sheetAction(RippleIcons.upNext, 'Play next', () {
-        handler.playNext(song);
-        showToast(context, 'Playing next', icon: RippleIcons.upNext);
-      }),
-      sheetAction(RippleIcons.add, 'Add to queue', () {
-        handler.addToQueue(song);
-        showToast(context, 'Added to queue', icon: RippleIcons.add);
-      }),
+      if (remote != null)
+        sheetAction(
+          RippleIcons.jam,
+          'Add to Jam',
+          () async {
+            if (!remote.connected || remoteSync == null) {
+              showToast(context, 'Still connecting to ${remote.host}…');
+              return;
+            }
+            showToast(
+              context,
+              'Sending "${song.title}" to ${remote.host}…',
+              icon: RippleIcons.jam,
+            );
+            final ok = await remoteSync.addToHostQueue(song);
+            if (!ok && context.mounted) {
+              showToast(context, 'Couldn\'t add it. Are you still connected?');
+            }
+          },
+        ),
+      if (remote == null) ...[
+        sheetAction(RippleIcons.upNext, 'Play next', () {
+          handler.playNext(song);
+          showToast(context, 'Playing next', icon: RippleIcons.upNext);
+        }),
+        sheetAction(RippleIcons.add, 'Add to queue', () {
+          handler.addToQueue(song);
+          showToast(context, 'Added to queue', icon: RippleIcons.add);
+        }),
+      ],
       sheetAction(
         RippleIcons.playlistAdd,
         'Add to playlist…',
@@ -303,7 +335,12 @@ class _TitleHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(
+          title,
+          style: t.titleMedium,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         if (message != null)
           Text(
             message!,
@@ -408,14 +445,20 @@ class _ActionRowState extends State<_ActionRow> {
       // iOS rows just light up while pressed.
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
-        color: _down ? c.textPrimary.withValues(alpha: 0.08) : Colors.transparent,
+        color: _down
+            ? c.textPrimary.withValues(alpha: 0.08)
+            : Colors.transparent,
         height: 52,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(
           children: [
             SizedBox(
               width: 24,
-              child: Icon(a.icon, size: 21, color: a.destructive ? c.danger : c.accent),
+              child: Icon(
+                a.icon,
+                size: 21,
+                color: a.destructive ? c.danger : c.accent,
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(

@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/ripple_colors.dart';
@@ -23,8 +23,12 @@ class LegalScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final title = doc == LegalDoc.privacy ? 'Privacy Policy' : 'Terms of Service';
-    final text = doc == LegalDoc.privacy ? privacyPolicyText : termsOfServiceText;
+    final title = doc == LegalDoc.privacy
+        ? 'Privacy Policy'
+        : 'Terms of Service';
+    final text = doc == LegalDoc.privacy
+        ? privacyPolicyText
+        : termsOfServiceText;
 
     return Scaffold(
       body: GlowBackground(
@@ -53,7 +57,9 @@ class LegalScreen extends StatelessWidget {
                 height: 44,
                 semanticLabel: 'Back',
                 onTap: () => Navigator.of(context).pop(),
-                child: const Center(child: RippleIcon(RippleIcons.back, size: 22)),
+                child: const Center(
+                  child: RippleIcon(RippleIcons.back, size: 22),
+                ),
               ),
             ),
           ],
@@ -85,10 +91,12 @@ class _MarkdownLite {
 
     void flush() {
       if (para.isEmpty) return;
-      out.add(Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Text.rich(_inline(para.join(' '), body)),
-      ));
+      out.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Text.rich(_inline(para.join(' '), body)),
+        ),
+      );
       para.clear();
     }
 
@@ -99,29 +107,36 @@ class _MarkdownLite {
         flush();
       } else if (line.startsWith('## ')) {
         flush();
-        out.add(Padding(
-          padding: const EdgeInsets.only(top: 26),
-          child: Text(line.substring(3), style: heading),
-        ));
+        out.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 26),
+            child: Text(line.substring(3), style: heading),
+          ),
+        );
       } else if (line.startsWith('- ')) {
         flush();
-        out.add(Padding(
-          padding: const EdgeInsets.only(top: 8, left: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 9, right: 10),
-                child: Container(
-                  width: 5,
-                  height: 5,
-                  decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle),
+        out.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 8, left: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 9, right: 10),
+                  child: Container(
+                    width: 5,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: c.accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
                 ),
-              ),
-              Expanded(child: Text.rich(_inline(line.substring(2), body))),
-            ],
+                Expanded(child: Text.rich(_inline(line.substring(2), body))),
+              ],
+            ),
           ),
-        ));
+        );
       } else {
         para.add(line);
       }
@@ -139,7 +154,9 @@ class _MarkdownLite {
         for (var i = 0; i < parts.length; i++)
           TextSpan(
             text: parts[i],
-            style: i.isOdd ? const TextStyle(fontWeight: FontWeight.w700) : null,
+            style: i.isOdd
+                ? const TextStyle(fontWeight: FontWeight.w700)
+                : null,
           ),
       ],
     );

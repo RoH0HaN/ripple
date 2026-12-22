@@ -48,7 +48,8 @@ class AuthService {
     await Push.unregister();
     await workerCall('/account/delete');
     try {
-      await GoogleSignIn.instance.disconnect(); // removes Ripple's access to the Google account
+      await GoogleSignIn.instance
+          .disconnect(); // removes Ripple's access to the Google account
     } catch (_) {
       await GoogleSignIn.instance.signOut();
     }

@@ -57,8 +57,32 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   // ---------------- Loading songs ----------------
 
   /// Play [songs] as the queue, starting at [index].
-  Future<void> playSongs(List<Song> songs, int index) async {
+  /// Jam guest: tapping a song (or Play / Shuffle on a list) offers to add
+  /// it to the Jam instead of playing it here, which would take this phone
+  /// out of sync. [songs] are the songs to add, in order. true = handled.
+  bool Function(
+    List<Song> songs, {
+    required bool whole,
+    required bool shuffled,
+  })?
+  interceptPlay;
+
+  /// [whole]: the list's Play button (all of it), not a tap on one song.
+  Future<void> playSongs(
+    List<Song> songs,
+    int index, {
+    bool whole = false,
+  }) async {
     if (songs.isEmpty) return;
+    final intercept = interceptPlay;
+    if (intercept != null &&
+        intercept(
+          whole ? songs : [songs[index]],
+          whole: whole,
+          shuffled: false,
+        )) {
+      return;
+    }
     await _load(songs, index, Duration.zero);
     player.play(); // not awaited: completes only when playback stops
   }
@@ -66,6 +90,11 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   /// "Shuffle" button: start at a random song with shuffle on.
   Future<void> playShuffled(List<Song> songs) async {
     if (songs.isEmpty) return;
+    final intercept = interceptPlay;
+    if (intercept != null &&
+        intercept([...songs]..shuffle(), whole: true, shuffled: true)) {
+      return;
+    }
     await playSongs(songs, Random().nextInt(songs.length));
     await setShuffleMode(AudioServiceShuffleMode.all);
   }
@@ -77,7 +106,8 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     if (raw == null) return;
 
     final byId = {for (final s in library) s.id: s};
-    final ids = (jsonDecode(raw) as List).cast<int>();
+    // (Songs a Jam guest sent aren't saved: their files are temporary.)
+    final ids = (jsonDecode(raw) as List).whereType<int>();
     final songs = [for (final id in ids) ?byId[id]];
     if (songs.isEmpty) return;
 
@@ -115,6 +145,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
       [for (final s in songs) AudioSource.uri(Uri.parse(s.uri))],
       initialIndex: index,
       initialPosition: start,
+      shuffleOrder: _order = _NextShuffleOrder(),
     );
   }
 
@@ -138,7 +169,11 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     _handledItemId = item.id;
     queue.add([item]);
     mediaItem.add(item);
-    await player.setAudioSources([AudioSource.file(path)], initialIndex: 0);
+    await player.setAudioSources(
+      [AudioSource.file(path)],
+      initialIndex: 0,
+      shuffleOrder: _order = _NextShuffleOrder(),
+    );
   }
 
   // ---------------- Remembering ----------------
@@ -270,9 +305,18 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> _saveQueue() async {
     await db.writeValue(
       'last.queue',
-      jsonEncode([for (final m in queue.value) m.extras?['songId']]),
+      jsonEncode([
+        for (final m in queue.value)
+          if (m.extras?['songId'] case final int id) id,
+      ]),
     );
-    await db.writeValue('last.index', '${player.currentIndex ?? 0}');
+    // Index among the saved (library) songs only.
+    final current = player.currentIndex ?? 0;
+    var index = 0;
+    for (var i = 0; i < current && i < queue.value.length; i++) {
+      if (queue.value[i].extras?['songId'] is int) index++;
+    }
+    await db.writeValue('last.index', '$index');
   }
 
   /// Insert right after the current song.
@@ -281,17 +325,120 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     if (queue.value.isEmpty || current == null) return playSongs([song], 0);
     final at = current + 1;
     queue.add([...queue.value]..insert(at, _toMediaItem(song)));
+    // Next in the shuffled order too, when shuffle is on.
+    _order.after = current;
     await player.insertAudioSource(at, AudioSource.uri(Uri.parse(song.uri)));
     await _saveQueue();
   }
 
-  /// Add to the end of the queue.
-  Future<void> addToQueue(Song song) async {
-    if (queue.value.isEmpty || player.currentIndex == null) {
-      return playSongs([song], 0);
+  /// The play order used when shuffle is on (kept so a new song can be
+  /// placed right after a given one in it).
+  _NextShuffleOrder _order = _NextShuffleOrder();
+
+  /// Where a Jam guest's song goes: right after the current song, behind
+  /// any other guests' songs already waiting there (first added, first
+  /// played). Goes by the order songs really play in, so it's next with
+  /// shuffle on too. [at]: its place in the queue; [after]: the song it
+  /// plays after.
+  ({int at, int after}) _guestSlot() {
+    final items = queue.value;
+    final current = player.currentIndex ?? -1;
+    if (current < 0 || current >= items.length) {
+      return (at: items.length, after: items.length - 1);
     }
-    queue.add([...queue.value, _toMediaItem(song)]);
-    await player.addAudioSource(AudioSource.uri(Uri.parse(song.uri)));
+    final order = player.shuffleModeEnabled
+        ? player.effectiveIndices
+        : [for (var i = 0; i < items.length; i++) i];
+    var pos = order.indexOf(current);
+    if (pos < 0) return (at: current + 1, after: current);
+    var after = current;
+    while (pos + 1 < order.length) {
+      final i = order[pos + 1];
+      if (i >= items.length || items[i].extras?['addedByUid'] is! String) {
+        break;
+      }
+      pos++;
+      after = i;
+    }
+    return (at: after + 1, after: after);
+  }
+
+  /// Jam host: a song a guest sent (a temporary file). [next]: play it
+  /// after the current song (else at the end of the queue). With nothing
+  /// playing, it starts right away.
+  Future<void> addJamFile({
+    required String path,
+    required String title,
+    required String artist,
+    required Duration duration,
+    Uri? artUri,
+    String? addedBy,
+    String? addedByUid,
+    bool next = false,
+  }) async {
+    final item = MediaItem(
+      id: Uri.file(path).toString(),
+      title: title,
+      artist: artist,
+      duration: duration,
+      artUri: artUri,
+      extras: {
+        'remote': true,
+        'jamPath': path,
+        'addedBy': ?addedBy,
+        'addedByUid': ?addedByUid,
+      },
+    );
+    if (queue.value.isEmpty || player.currentIndex == null) {
+      _handledItemId = item.id;
+      queue.add([item]);
+      mediaItem.add(item);
+      await player.setAudioSources(
+      [AudioSource.file(path)],
+      initialIndex: 0,
+      shuffleOrder: _order = _NextShuffleOrder(),
+    );
+      player.play(); // not awaited: completes only when playback stops
+      return;
+    }
+    if (next) {
+      final (:at, :after) = _guestSlot();
+      queue.add([...queue.value]..insert(at, item));
+      _order.after = after;
+      await player.insertAudioSource(at, AudioSource.file(path));
+    } else {
+      queue.add([...queue.value, item]);
+      await player.addAudioSource(AudioSource.file(path));
+    }
+    await _saveQueue();
+  }
+
+  /// Add to the end of the queue. [addedBy]: a partner / Jam guest who
+  /// added it (shown in their shared Up Next).
+  Future<void> addToQueue(
+    Song song, {
+    String? addedBy,
+    String? addedByUid,
+    bool next = false, // Jam guest's song: after the current one
+  }) async {
+    final item = _toMediaItem(song, addedBy: addedBy, addedByUid: addedByUid);
+    if (queue.value.isEmpty || player.currentIndex == null) {
+      // Nothing loaded: start with this song (and keep its "added by").
+      await _load([song], 0, Duration.zero);
+      queue.add([item]);
+      mediaItem.add(item);
+      player.play(); // not awaited: completes only when playback stops
+      return;
+    }
+    if (next) {
+      final (:at, :after) = _guestSlot();
+      queue.add([...queue.value]..insert(at, item));
+      _order.after = after;
+      await player.insertAudioSource(at, AudioSource.uri(Uri.parse(song.uri)));
+    } else {
+      queue.add([...queue.value, item]);
+      await player.addAudioSource(AudioSource.uri(Uri.parse(song.uri)));
+    }
     await _saveQueue();
   }
 
@@ -408,12 +555,45 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     );
   }
 
-  MediaItem _toMediaItem(Song s) => MediaItem(
-    id: s.uri,
-    title: s.title,
-    artist: s.artist,
-    album: s.album,
-    duration: s.duration,
-    extras: {'songId': s.id},
-  );
+  MediaItem _toMediaItem(Song s, {String? addedBy, String? addedByUid}) =>
+      MediaItem(
+        id: s.uri,
+        title: s.title,
+        artist: s.artist,
+        album: s.album,
+        duration: s.duration,
+        extras: {
+          'songId': s.id,
+          'addedBy': ?addedBy,
+          'addedByUid': ?addedByUid,
+        },
+      );
+}
+
+/// just_audio's shuffle order, except that a song added with [after] set
+/// goes right after that song in the shuffled order (instead of at a random
+/// spot), so "play next" means next with shuffle on as well.
+class _NextShuffleOrder extends DefaultShuffleOrder {
+  /// Queue index of the song the next insert should follow. Used once.
+  int? after;
+
+  @override
+  void insert(int index, int count) {
+    final a = after;
+    after = null;
+    if (a == null || a < 0 || indices.isEmpty) {
+      super.insert(index, count);
+      return;
+    }
+    // The song to follow moves up if it sits at or after the insert point.
+    final anchor = a >= index ? a + count : a;
+    for (var i = 0; i < indices.length; i++) {
+      if (indices[i] >= index) indices[i] += count;
+    }
+    final pos = indices.indexOf(anchor);
+    indices.insertAll(
+      pos < 0 ? indices.length : pos + 1,
+      List.generate(count, (i) => index + i),
+    );
+  }
 }

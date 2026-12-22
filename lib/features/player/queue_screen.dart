@@ -17,6 +17,9 @@ import '../library/song_options_sheet.dart';
 import 'glow_providers.dart';
 import 'sleep_timer.dart';
 import 'player_providers.dart';
+import '../together/jam_providers.dart';
+import '../together/remote_listening.dart';
+import '../together/shared_queue_view.dart';
 
 typedef _Entry = ({int index, MediaItem item});
 
@@ -97,6 +100,11 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
         (s) => s.value?.shuffleMode == AudioServiceShuffleMode.all,
       ),
     );
+    // Listening along (Jam guest, Listen Together partner): show the
+    // host's queue instead. (The lock flag also changes with Jam status.)
+    ref.watch(jamControlsLockedProvider);
+    final jamNow = ref.watch(jamProvider);
+    final remote = remoteListeningOf(jamNow);
 
     return Scaffold(
       body: GlowBackground(
@@ -113,33 +121,41 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                       onTap: () => Navigator.of(context).pop(),
                       width: 44,
                       height: 44,
-                      child: Center(child: RippleIcon(
-                            RippleIcons.chevronDown,
- size: 22,
-                            color: c.textPrimary,
-                          )),
-                    ),
-                    const Expanded(
-                      child: Center(
-                        child: Text(
-                          'Up Next',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ),
-                    // ••• : Save as playlist, Clear Up Next.
-                    GlassTapButton(
-                      onTap: () => _showQueueMenu(context),
-                      width: 44,
-                      height: 44,
                       child: Center(
                         child: RippleIcon(
-                          RippleIcons.more,
+                          RippleIcons.chevronDown,
                           size: 22,
                           color: c.textPrimary,
                         ),
                       ),
                     ),
+                    const Expanded(
+                      child: Center(
+                        child: Text(
+                          'Up Next',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    // ••• : Save as playlist, Clear Up Next.
+                    if (remote != null)
+                      const SizedBox(width: 44)
+                    else
+                      GlassTapButton(
+                        onTap: () => _showQueueMenu(context),
+                        width: 44,
+                        height: 44,
+                        child: Center(
+                          child: RippleIcon(
+                            RippleIcons.more,
+                            size: 22,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -151,6 +167,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                       children: [
                         ArtworkImage(
                           songId: current.extras?['songId'] as int?,
+                          fileUri: current.artUri, // a song sent by the host
                           seed: current.title,
                           size: 52,
                           radius: 14,
@@ -209,153 +226,175 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                     ),
                   ),
                 const SizedBox(height: 20),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text('Playing next', style: t.titleMedium),
-                    const SizedBox(width: 12),
-                    // Flexible + ellipsis: on a narrower phone, or with
-                    // bigger text, this shrinks instead of overflowing.
-                    Expanded(
-                      child: Text(
-                        _summary(upNext),
-                        textAlign: TextAlign.right,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: c.textPrimary.withValues(alpha: 0.7),
+                // Listening along: the host's queue, live, instead of yours.
+                if (remote != null)
+                  Expanded(
+                    child: RemoteQueueView(jam: jamNow),
+                  )
+                else ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text('Playing next', style: t.titleMedium),
+                      const SizedBox(width: 12),
+                      // Flexible + ellipsis: on a narrower phone, or with
+                      // bigger text, this shrinks instead of overflowing.
+                      Expanded(
+                        child: Text(
+                          _summary(upNext),
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: c.textPrimary.withValues(alpha: 0.7),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                if (shuffle)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      'Shuffle is on. Turn it off to reorder.',
-                      style: t.bodyMedium?.copyWith(color: c.textSecondary),
-                    ),
+                    ],
                   ),
-                const SizedBox(height: 6),
-                Expanded(
-                  child: upNext.isEmpty
-                      ? Center(
-                          child: Text(
-                            'Nothing after this song',
-                            style: t.bodyLarge?.copyWith(
-                              color: c.textSecondary,
+                  if (shuffle)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Shuffle is on. Turn it off to reorder.',
+                        style: t.bodyMedium?.copyWith(color: c.textSecondary),
+                      ),
+                    ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: upNext.isEmpty
+                        ? Center(
+                            child: Text(
+                              'Nothing after this song',
+                              style: t.bodyLarge?.copyWith(
+                                color: c.textSecondary,
+                              ),
                             ),
-                          ),
-                        )
-                      : ReorderableListView.builder(
-                          buildDefaultDragHandles: false,
-                          padding: const EdgeInsets.only(bottom: 24),
-                          itemCount: upNext.length,
-                          // Small vibration when you pick a row up.
-                          onReorderStart: (_) => HapticFeedback.mediumImpact(),
-                          // The row you're holding: frosted glass, lifted and tilted.
-                          proxyDecorator: (child, _, animation) =>
-                              AnimatedBuilder(
-                                animation: animation,
-                                child: child,
-                                builder: (context, child) {
-                                  // 0 → 1 as the row lifts, eased for a smooth feel.
-                                  final lift = Curves.easeOutCubic.transform(
-                                    animation.value,
-                                  );
-                                  // The lifted row: the same iOS frosted glass as the
-                                  // player, tilted about 1° and raised with a soft shadow.
-                                  // Pulled in 6 px at the sides so the bigger, tilted
-                                  // card stays inside the list.
-                                  return Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                                    child: Transform.rotate(
-                                    angle: -0.012 * lift,
-                                    child: Transform.scale(
-                                      scale: 1 + 0.02 * lift,
-                                      child: DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(18),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.28 * lift),
-                                              blurRadius: 24,
-                                              offset: Offset(0, 10 * lift),
+                          )
+                        : ReorderableListView.builder(
+                            buildDefaultDragHandles: false,
+                            padding: const EdgeInsets.only(bottom: 24),
+                            itemCount: upNext.length,
+                            // Small vibration when you pick a row up.
+                            onReorderStart: (_) =>
+                                HapticFeedback.mediumImpact(),
+                            // The row you're holding: frosted glass, lifted and tilted.
+                            proxyDecorator: (child, _, animation) =>
+                                AnimatedBuilder(
+                                  animation: animation,
+                                  child: child,
+                                  builder: (context, child) {
+                                    // 0 → 1 as the row lifts, eased for a smooth feel.
+                                    final lift = Curves.easeOutCubic.transform(
+                                      animation.value,
+                                    );
+                                    // The lifted row: the same iOS frosted glass as the
+                                    // player, tilted about 1° and raised with a soft shadow.
+                                    // Pulled in 6 px at the sides so the bigger, tilted
+                                    // card stays inside the list.
+                                    return Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                      ),
+                                      child: Transform.rotate(
+                                        angle: -0.012 * lift,
+                                        child: Transform.scale(
+                                          scale: 1 + 0.02 * lift,
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(18),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: Colors.black
+                                                      .withValues(
+                                                        alpha: 0.28 * lift,
+                                                      ),
+                                                  blurRadius: 24,
+                                                  offset: Offset(0, 10 * lift),
+                                                ),
+                                              ],
                                             ),
-                                          ],
-                                        ),
-                                        child: Material(
-                                          color: Colors.transparent,
-                                          child: Glass(
-                                            liquid: true,
-                                            radius: 18,
-                                            // The glass may draw a little outside its
-                                            // box, so the tilted corners aren't cut.
-                                            clipExpansion: const EdgeInsets.all(12),
-                                            child: child!,
+                                            child: Material(
+                                              color: Colors.transparent,
+                                              child: Glass(
+                                                liquid: true,
+                                                radius: 18,
+                                                // The glass may draw a little outside its
+                                                // box, so the tilted corners aren't cut.
+                                                clipExpansion:
+                                                    const EdgeInsets.all(12),
+                                                child: child!,
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                    ),
+                                    );
+                                  },
+                                ),
+                            // onReorderItem gives the final position directly
+                            // (newer Flutter does the "-1 when moving down" for us).
+                            onReorderItem: (oldIndex, newIndex) {
+                              if (shuffle || oldIndex == newIndex) return;
+                              final from = upNext[oldIndex].index;
+                              final to = upNext[newIndex].index;
+                              setState(() {
+                                final list = [...upNext];
+                                list.insert(newIndex, list.removeAt(oldIndex));
+                                _optimistic = list;
+                              });
+                              // Safety net: if the player never confirms, stop waiting after 2 s.
+                              Future.delayed(const Duration(seconds: 2), () {
+                                if (mounted && _optimistic != null) {
+                                  setState(() => _optimistic = null);
+                                }
+                              });
+                              handler.moveInQueue(from, to);
+                            },
+                            itemBuilder: (context, i) {
+                              final e = upNext[i];
+                              return _QueueRow(
+                                key: ValueKey('${e.index}-${e.item.id}'),
+                                item: e.item,
+                                listIndex: i,
+                                canDrag: !shuffle,
+                                onTap: () {
+                                  handler.skipToQueueItem(e.index);
+                                  handler.play();
+                                },
+                                onRemove: () {
+                                  if (!_removing.add(
+                                    '${e.index}-${e.item.id}',
+                                  )) {
+                                    return;
+                                  }
+                                  // Take it off screen right away (a swiped-away
+                                  // row must leave the list in the same frame).
+                                  setState(() {
+                                    _optimistic = [...upNext]..removeAt(i);
+                                  });
+                                  Future.delayed(
+                                    const Duration(seconds: 2),
+                                    () {
+                                      if (mounted && _optimistic != null) {
+                                        setState(() => _optimistic = null);
+                                      }
+                                    },
+                                  );
+                                  handler.removeFromQueue(e.index);
+                                  Future.delayed(
+                                    const Duration(seconds: 2),
+                                    _removing.clear,
                                   );
                                 },
-                              ),
-                          // onReorderItem gives the final position directly
-                          // (newer Flutter does the "-1 when moving down" for us).
-                          onReorderItem: (oldIndex, newIndex) {
-                            if (shuffle || oldIndex == newIndex) return;
-                            final from = upNext[oldIndex].index;
-                            final to = upNext[newIndex].index;
-                            setState(() {
-                              final list = [...upNext];
-                              list.insert(newIndex, list.removeAt(oldIndex));
-                              _optimistic = list;
-                            });
-                            // Safety net: if the player never confirms, stop waiting after 2 s.
-                            Future.delayed(const Duration(seconds: 2), () {
-                              if (mounted && _optimistic != null) {
-                                setState(() => _optimistic = null);
-                              }
-                            });
-                            handler.moveInQueue(from, to);
-                          },
-                          itemBuilder: (context, i) {
-                            final e = upNext[i];
-                            return _QueueRow(
-                              key: ValueKey('${e.index}-${e.item.id}'),
-                              item: e.item,
-                              listIndex: i,
-                              canDrag: !shuffle,
-                              onTap: () {
-                                handler.skipToQueueItem(e.index);
-                                handler.play();
-                              },
-                              onRemove: () {
-                                if (!_removing.add('${e.index}-${e.item.id}')) return;
-                                // Take it off screen right away (a swiped-away
-                                // row must leave the list in the same frame).
-                                setState(() {
-                                  _optimistic = [...upNext]..removeAt(i);
-                                });
-                                Future.delayed(const Duration(seconds: 2), () {
-                                  if (mounted && _optimistic != null) {
-                                    setState(() => _optimistic = null);
-                                  }
-                                });
-                                handler.removeFromQueue(e.index);
-                                Future.delayed(
-                                  const Duration(seconds: 2),
-                                  _removing.clear,
-                                );
-                              },
-                            );
-                          },
-                        ),
-                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -370,11 +409,15 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
     final songs = n == 1 ? '1 song' : '$n songs';
     var total = Duration.zero;
     for (final e in list) {
-      total += e.item.duration ?? Duration.zero;
+      // Some files (voice notes) report nonsense lengths: leave them out.
+      final d = e.item.duration ?? Duration.zero;
+      if (d > Duration.zero && d < const Duration(hours: 12)) total += d;
     }
     if (total == Duration.zero) return songs;
     final mins = total.inMinutes;
-    final length = mins >= 60 ? '${mins ~/ 60} hr ${mins % 60} min' : '$mins min';
+    final length = mins >= 60
+        ? '${mins ~/ 60} hr ${mins % 60} min'
+        : '$mins min';
     return '$songs · $length';
   }
 
@@ -418,7 +461,8 @@ class _QueueRow extends StatelessWidget {
           label: const Text('Remove'),
           isDestructive: true,
           // Tapped button: let the row close first, then remove it.
-          onTap: () => Future.delayed(const Duration(milliseconds: 350), onRemove),
+          onTap: () =>
+              Future.delayed(const Duration(milliseconds: 350), onRemove),
         ),
       ],
       onDismissed: onRemove, // full swipe: after the fold-away animation
@@ -449,7 +493,10 @@ class _QueueRow extends StatelessWidget {
                           item.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         const SizedBox(height: 2),
                         Text(

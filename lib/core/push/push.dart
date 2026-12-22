@@ -1,3 +1,9 @@
+// The token API (getToken / onTokenRefresh / deleteToken) is deprecated in
+// firebase_messaging 17 in favour of Firebase Installation IDs. Moving needs
+// the Worker to send by installation ID too, so it's its own change; until
+// then the token API keeps working.
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
@@ -44,7 +50,9 @@ class Push {
       await workerCall('/push/register', {'token': token});
       _registeredFor = uid;
       _refresh ??= FirebaseMessaging.instance.onTokenRefresh.listen(
-        (t) => workerCall('/push/register', {'token': t}).catchError((_) => <String, dynamic>{}),
+        (t) => workerCall('/push/register', {
+          'token': t,
+        }).catchError((_) => <String, dynamic>{}),
       );
     } catch (e) {
       debugPrint('Push: register failed → $e');
@@ -81,7 +89,9 @@ class Push {
     switch (m.data['type']) {
       case 'invite':
         // "sender", not "from": Firebase reserves "from" in data messages.
-        await InviteNotifications.showInvite(m.data['sender'] ?? 'Your partner');
+        await InviteNotifications.showInvite(
+          m.data['sender'] ?? 'Your partner',
+        );
       case 'invite_cancel':
         await InviteNotifications.clear();
     }

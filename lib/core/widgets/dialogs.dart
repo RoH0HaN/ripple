@@ -233,6 +233,7 @@ Future<bool> confirm(
   required String title,
   required String message,
   String action = 'Delete',
+  bool destructive = true,
 }) async {
   var ok = false;
   await showGlassConfirmationDialog<void>(
@@ -242,7 +243,7 @@ Future<bool> confirm(
     actions: [
       GlassConfirmationDialogAction(
         label: action,
-        isDestructive: true,
+        isDestructive: destructive,
         onPressed: () => ok = true,
       ),
     ],

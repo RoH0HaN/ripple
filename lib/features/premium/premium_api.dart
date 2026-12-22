@@ -33,7 +33,11 @@ class PremiumStatus {
       _ => null,
     };
     final until = j['until'] is String ? DateTime.tryParse(j['until']) : null;
-    return PremiumStatus(active: j['active'] == true, via: via, until: until?.toLocal());
+    return PremiumStatus(
+      active: j['active'] == true,
+      via: via,
+      until: until?.toLocal(),
+    );
   }
 }
 
@@ -46,10 +50,15 @@ class PremiumException implements Exception {
 }
 
 /// Calls the Worker as the signed-in user (also used by push).
-Future<Map<String, dynamic>> workerCall(String path, [Map<String, dynamic>? body]) =>
-    _call(path, body);
+Future<Map<String, dynamic>> workerCall(
+  String path, [
+  Map<String, dynamic>? body,
+]) => _call(path, body);
 
-Future<Map<String, dynamic>> _call(String path, [Map<String, dynamic>? body]) async {
+Future<Map<String, dynamic>> _call(
+  String path, [
+  Map<String, dynamic>? body,
+]) async {
   final user = FirebaseAuth.instance.currentUser;
   if (user == null) throw PremiumException('Sign in first.');
   final token = await user.getIdToken();
@@ -63,8 +72,9 @@ Future<Map<String, dynamic>> _call(String path, [Map<String, dynamic>? body]) as
         body: jsonEncode(body ?? const {}),
       )
       .timeout(const Duration(seconds: 12));
-  final json = (res.body.isEmpty ? <String, dynamic>{} : jsonDecode(res.body))
-      as Map<String, dynamic>;
+  final json =
+      (res.body.isEmpty ? <String, dynamic>{} : jsonDecode(res.body))
+          as Map<String, dynamic>;
   if (res.statusCode != 200) {
     throw PremiumException(
       json['message'] as String? ?? 'Something went wrong (${res.statusCode}).',

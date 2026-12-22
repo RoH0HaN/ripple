@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 
 /// One icon of the app: an iOS (SF Symbols style) Cupertino icon.
@@ -27,6 +27,9 @@ class RippleIcons {
   static const upNext = CupertinoIcons.list_bullet;
   static const sleep = CupertinoIcons.moon_zzz;
   static const equalizer = CupertinoIcons.slider_horizontal_3;
+  static const jam = CupertinoIcons.person_3_fill;
+  static const wifi = CupertinoIcons.wifi;
+  static const qrScan = CupertinoIcons.qrcode_viewfinder;
   static const playlistAdd = CupertinoIcons.text_badge_plus;
   static const album = CupertinoIcons.music_albums;
   static const artist = CupertinoIcons.music_mic;
@@ -75,6 +78,5 @@ class RippleIcon extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) =>
-      Icon(icon, size: size, color: color);
+  Widget build(BuildContext context) => Icon(icon, size: size, color: color);
 }

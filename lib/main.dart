@@ -25,7 +25,9 @@ Future<void> main() async {
 
   // Crash reports: any crash on any phone shows up in the Firebase console
   // (Crashlytics), with the line of code. Off while debugging on your laptop.
-  await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(!kDebugMode);
+  await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(
+    !kDebugMode,
+  );
   FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
   PlatformDispatcher.instance.onError = (error, stack) {
     FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);

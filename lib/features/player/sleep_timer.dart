@@ -9,6 +9,7 @@ import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../library/song_options_sheet.dart';
+import '../together/jam_providers.dart';
 import 'audio_handler.dart';
 import 'player_providers.dart';
 
@@ -110,7 +111,13 @@ class SleepTimer extends Notifier<SleepTimerState> {
     _stopWatching(restoreVolume: false);
     state = const SleepTimerState.off();
     final h = _handler;
-    await h.pause();
+    if (ref.read(jamControlsLockedProvider) != null) {
+      // A Jam guest can't pause the Jam: leave it, then stop here.
+      await ref.read(jamProvider.notifier).leave();
+      await h.player.pause();
+    } else {
+      await h.pause();
+    }
     // Back to full volume once it's quiet, for the next time you press play.
     await Future<void>.delayed(const Duration(milliseconds: 300));
     _volume = 1;
@@ -121,7 +128,9 @@ class SleepTimer extends Notifier<SleepTimerState> {
     v = v.clamp(0.0, 1.0);
     if ((v - _volume).abs() < 0.02) return;
     _volume = v;
-    unawaited(_handler.player.setVolume(v * v)); // eased: sounds more even to the ear
+    unawaited(
+      _handler.player.setVolume(v * v),
+    ); // eased: sounds more even to the ear
   }
 
   void _stopWatching({bool restoreVolume = true}) {
@@ -161,13 +170,33 @@ Future<void> showSleepTimer(BuildContext context, WidgetRef ref) {
     title: 'Sleep timer',
     message: now.on ? 'Set: ${now.label}' : 'Stop the music after…',
     actions: [
-      sheetAction(RippleIcons.sleep, '15 minutes', () => set(const Duration(minutes: 15), '15 min')),
-      sheetAction(RippleIcons.sleep, '30 minutes', () => set(const Duration(minutes: 30), '30 min')),
-      sheetAction(RippleIcons.sleep, '45 minutes', () => set(const Duration(minutes: 45), '45 min')),
-      sheetAction(RippleIcons.sleep, '1 hour', () => set(const Duration(hours: 1), '1 hour')),
+      sheetAction(
+        RippleIcons.sleep,
+        '15 minutes',
+        () => set(const Duration(minutes: 15), '15 min'),
+      ),
+      sheetAction(
+        RippleIcons.sleep,
+        '30 minutes',
+        () => set(const Duration(minutes: 30), '30 min'),
+      ),
+      sheetAction(
+        RippleIcons.sleep,
+        '45 minutes',
+        () => set(const Duration(minutes: 45), '45 min'),
+      ),
+      sheetAction(
+        RippleIcons.sleep,
+        '1 hour',
+        () => set(const Duration(hours: 1), '1 hour'),
+      ),
       sheetAction(RippleIcons.sleep, 'End of this song', () {
         timer.startEndOfSong();
-        showToast(context, 'Music stops after this song', icon: RippleIcons.sleep);
+        showToast(
+          context,
+          'Music stops after this song',
+          icon: RippleIcons.sleep,
+        );
       }),
       if (now.on)
         sheetAction(RippleIcons.close, 'Turn off timer', () {
@@ -221,7 +250,10 @@ class _SleepTimerPillState extends ConsumerState<SleepTimerPill> {
       var left = at.difference(DateTime.now());
       if (left.isNegative) left = Duration.zero;
       final h = left.inHours;
-      final m = left.inMinutes.remainder(60).toString().padLeft(h > 0 ? 2 : 1, '0');
+      final m = left.inMinutes
+          .remainder(60)
+          .toString()
+          .padLeft(h > 0 ? 2 : 1, '0');
       final s = left.inSeconds.remainder(60).toString().padLeft(2, '0');
       text = h > 0 ? '$h:$m:$s left' : '$m:$s left';
     }
@@ -234,7 +266,10 @@ class _SleepTimerPillState extends ConsumerState<SleepTimerPill> {
         duration: const Duration(milliseconds: 250),
         transitionBuilder: (child, a) => FadeTransition(
           opacity: a,
-          child: ScaleTransition(scale: Tween(begin: 0.85, end: 1.0).animate(a), child: child),
+          child: ScaleTransition(
+            scale: Tween(begin: 0.85, end: 1.0).animate(a),
+            child: child,
+          ),
         ),
         child: text == null
             ? const SizedBox(width: double.infinity)
@@ -250,12 +285,18 @@ class _SleepTimerPillState extends ConsumerState<SleepTimerPill> {
                     decoration: BoxDecoration(
                       color: c.glass,
                       borderRadius: BorderRadius.circular(17),
-                      border: Border.all(color: c.accent.withValues(alpha: 0.45)),
+                      border: Border.all(
+                        color: c.accent.withValues(alpha: 0.45),
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        RippleIcon(RippleIcons.sleep, size: 16, color: c.accent),
+                        RippleIcon(
+                          RippleIcons.sleep,
+                          size: 16,
+                          color: c.accent,
+                        ),
                         const SizedBox(width: 7),
                         Text(
                           'Sleep · $text',
