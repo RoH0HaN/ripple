@@ -308,8 +308,16 @@ class _LongDistanceGroup extends ConsumerWidget {
           trailing: RippleSwitch(
             value: settings.longDistance,
             onChanged: (on) async {
-              // Turning it on without Premium: offer a promo code first.
-              if (on && !status.active) {
+              // Turning it on: check Premium again first (it may have just
+              // started, e.g. your partner's), and only then ask for a code.
+              var active = status.active;
+              if (on && !active && signedIn) {
+                active = await ref
+                    .refresh(premiumStatusProvider.future)
+                    .then((s) => s.active, onError: (_) => false);
+                if (!context.mounted) return;
+              }
+              if (on && !active) {
                 if (!signedIn) {
                   showToast(context, 'Sign in to use long-distance mode', icon: RippleIcons.error);
                   return;

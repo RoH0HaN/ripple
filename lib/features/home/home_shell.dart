@@ -17,6 +17,7 @@ import '../library/library_screen.dart';
 import '../player/glow_providers.dart';
 import '../player/mini_player.dart';
 import '../player/player_providers.dart';
+import '../premium/premium_api.dart';
 import '../settings/settings_screen.dart';
 import '../auth/auth_providers.dart';
 import '../together/pairing_providers.dart';
@@ -65,6 +66,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   void _select(int i) {
     if (i != _tab) HapticFeedback.selectionClick();
+    // Opening Settings: show up-to-date Premium (it can change on the
+    // partner's side, or run out).
+    if (i == 2 && i != _tab) ref.invalidate(premiumStatusProvider);
     setState(() => _tab = i);
     _minimize.expand(); // you just tapped a tab: show them all
   }

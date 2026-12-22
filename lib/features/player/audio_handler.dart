@@ -320,7 +320,10 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
     final on = shuffleMode != AudioServiceShuffleMode.none;
-    if (on) await player.shuffle();
+    // No player.shuffle() here: on Android it changes the order Next/Prev
+    // use but not the one the player follows when a song ends, so the two
+    // drifted apart. Each queue already gets its own random order when it's
+    // loaded, and Android keeps that one in step with ours.
     await player.setShuffleModeEnabled(on);
   }
 

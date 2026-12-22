@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../auth/auth_providers.dart';
+import '../together/pairing_providers.dart';
 
 /// Ripple's Cloudflare Worker. Its address is public on purpose (the app
 /// has to call it); it only answers signed-in users and checks everything
@@ -73,9 +74,11 @@ Future<Map<String, dynamic>> _call(String path, [Map<String, dynamic>? body]) as
 }
 
 /// This account's Premium (or the partner's, which covers both).
-/// Refreshes when you sign in/out; `ref.invalidate` to check again.
+/// Checks again when you sign in/out, when you link or unlink (a partner's
+/// Premium covers you), and whenever Settings is opened.
 final premiumStatusProvider = FutureProvider<PremiumStatus>((ref) async {
   final user = ref.watch(authUserProvider).value;
+  ref.watch(pairingProvider.select((p) => p.value?.id));
   if (user == null) return const PremiumStatus.none();
   return PremiumStatus.fromJson(await _call('/status'));
 });
