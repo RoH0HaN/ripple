@@ -16,6 +16,7 @@ import '../auth/account_card.dart';
 import '../auth/auth_providers.dart';
 import '../home/home_shell.dart';
 import '../library/library_providers.dart';
+import '../together/session_providers.dart';
 import 'app_settings.dart';
 import 'settings_provider.dart';
 
@@ -150,13 +151,43 @@ void _copyEmail(BuildContext context) {
   showToast(context, 'Email address copied', icon: RippleIcons.copy);
 }
 
-/// Privacy Policy, Terms of Service, and how to reach me.
-class _AboutGroup extends StatelessWidget {
+/// Privacy Policy, Terms of Service, how to reach me, and Delete account.
+class _AboutGroup extends ConsumerWidget {
   const _AboutGroup();
 
+  Future<void> _deleteAccount(BuildContext context, WidgetRef ref) async {
+    final ok = await confirm(
+      context,
+      title: 'Delete your account?',
+      message:
+          'This signs you out and deletes your Ripple account: your link with '
+          'your partner, any Premium you have left, and your invite settings. '
+          'Your music, playlists and favourites on this phone stay. '
+          'This can\'t be undone.',
+      action: 'Delete account',
+    );
+    if (!ok || !context.mounted) return;
+    showToast(context, 'Deleting your account…', icon: RippleIcons.waiting);
+    try {
+      await ref.read(togetherProvider.notifier).leave(); // end any session first
+      await ref.read(authServiceProvider).deleteAccount();
+      ref.invalidate(premiumStatusProvider);
+      if (context.mounted) {
+        showToast(context, 'Your account has been deleted', icon: RippleIcons.check);
+      }
+    } on PremiumException catch (e) {
+      if (context.mounted) showToast(context, e.message, icon: RippleIcons.error);
+    } catch (e) {
+      if (context.mounted) {
+        showToast(context, 'Couldn\'t delete your account. Check your internet.', icon: RippleIcons.error);
+      }
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
+    final signedIn = ref.watch(authUserProvider).value != null;
     Widget chevron() =>
         RippleIcon(RippleIcons.chevronRight, size: 16, color: c.textSecondary);
     return _Group(
@@ -178,6 +209,12 @@ class _AboutGroup extends StatelessWidget {
           trailing: RippleIcon(RippleIcons.copy, size: 16, color: c.textSecondary),
           onTap: () => _copyEmail(context),
         ),
+        if (signedIn)
+          _Row(
+            title: 'Delete account',
+            titleColor: dangerText(context),
+            onTap: () => _deleteAccount(context, ref),
+          ),
       ],
     );
   }
@@ -491,12 +528,14 @@ class _Row extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.height = 56,
+    this.titleColor,
   });
   final String title;
   final String? subtitle;
   final Widget? trailing;
   final VoidCallback? onTap;
   final double height;
+  final Color? titleColor; // e.g. red for "Delete account"
 
   @override
   Widget build(BuildContext context) {
@@ -517,7 +556,11 @@ class _Row extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        color: titleColor,
+                      ),
                     ),
                     if (subtitle != null) ...[
                       const SizedBox(height: 2),

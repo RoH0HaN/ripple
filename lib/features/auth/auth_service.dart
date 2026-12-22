@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../core/push/push.dart';
+import '../premium/premium_api.dart';
 
 /// The "client_type": 3 client_id from android/app/google-services.json
 const _webClientId =
@@ -36,6 +37,22 @@ class AuthService {
       GoogleAuthProvider.credential(idToken: idToken),
     );
     return result.user;
+  }
+
+  /// Deletes the Ripple account. The Worker removes everything stored about
+  /// you (link, sessions, Premium, push addresses, invite codes) and the
+  /// sign-in account itself; then this phone signs out of Google too.
+  Future<void> deleteAccount() async {
+    await _ready();
+    if (_auth.currentUser == null) return;
+    await Push.unregister();
+    await workerCall('/account/delete');
+    try {
+      await GoogleSignIn.instance.disconnect(); // removes Ripple's access to the Google account
+    } catch (_) {
+      await GoogleSignIn.instance.signOut();
+    }
+    await _auth.signOut();
   }
 
   Future<void> signOut() async {

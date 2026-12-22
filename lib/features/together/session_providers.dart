@@ -63,6 +63,13 @@ class TogetherController extends Notifier<TogetherSession?> {
       handler: ref.read(audioHandlerProvider),
       // Read fresh each time, so a rescan is picked up.
       songById: (id) => ref.read(songsByIdProvider)[id],
+      // Partner: play your own copy if you have the same song.
+      findLocal: (title, artist, durationMs) => SyncEngine.matchSong(
+        ref.read(songsProvider).value ?? const [],
+        title,
+        artist,
+        durationMs,
+      ),
     );
     return TogetherSession(link, sync);
   }

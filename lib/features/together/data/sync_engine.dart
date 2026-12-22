@@ -14,8 +14,10 @@ import 'peer_link.dart';
 
 /// Listen Together, the music part.
 ///
-/// HOST (the phone that started): whenever a song starts playing, its file
-/// is sent to the partner in 32 KB pieces. Every few seconds, and on every
+/// HOST (the phone that started): whenever a song starts playing, it tells
+/// the partner which song it is. If the partner already has that song in
+/// their own library, they play their copy and nothing is sent; otherwise
+/// the file is sent in 32 KB pieces. Every few seconds, and on every
 /// play / pause / seek, the host says "I'm at 1:42, playing, at time T".
 ///
 /// PARTNER: saves the pieces to a temporary file, plays it, and uses the
@@ -28,11 +30,32 @@ class SyncEngine {
     required this.link,
     required this.handler,
     required this.songById,
+    required this.findLocal,
   });
 
   final PeerLink link;
   final RippleAudioHandler handler;
   final Song? Function(int id) songById;
+
+  /// Partner: the same song in your own library, if you have it.
+  final Song? Function(String title, String artist, int durationMs) findLocal;
+
+  /// Same song? Same title and artist (ignoring case, spaces and
+  /// punctuation) and the same length within 2 s. A different format or
+  /// bitrate of the same song is fine: syncing goes by position.
+  static Song? matchSong(List<Song> songs, String title, String artist, int durationMs) {
+    String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+    final t = norm(title), a = norm(artist);
+    if (t.isEmpty) return null;
+    for (final s in songs) {
+      if (norm(s.title) == t &&
+          norm(s.artist) == a &&
+          (s.duration.inMilliseconds - durationMs).abs() <= 2000) {
+        return s;
+      }
+    }
+    return null;
+  }
 
   /// 0..1 while a song is being sent (host) or received (partner).
   final transfer = ValueNotifier<double?>(null);
@@ -95,6 +118,7 @@ class SyncEngine {
   String? _sentKey; // the song on (or going to) the partner's phone
   bool _partnerReady = false;
   int _sendGen = 0; // bumps when a newer song starts, to stop an old send
+  Completer<bool>? _answer; // partner: "have it" (true) or "send it" (false)
 
   void _startHost() {
     // BehaviorSubject: fires right away with the current song too.
@@ -147,7 +171,20 @@ class SyncEngine {
         // The .ttml / .lrc next to the song, so her lyrics match yours.
         if (lyrics != null) 'lyrics': lyrics.text,
         if (lyrics != null) 'lyricsExt': lyrics.ext,
+        // v2: wait for "have" / "need" before sending the file.
+        'v': 2,
       });
+
+      // Does the partner already have it? (An older Ripple doesn't answer:
+      // after 5 s we just send the file, like before.)
+      final answer = _answer = Completer<bool>();
+      final has = await answer.future
+          .timeout(const Duration(seconds: 5), onTimeout: () => false);
+      if (gen != _sendGen || _disposed) return;
+      if (has) {
+        debugPrint('Together: partner has "${song.title}", not sending it');
+        return; // they play their own copy and say "ready"
+      }
       transfer.value = 0;
 
       final raf = await file.open();
@@ -230,6 +267,12 @@ class SyncEngine {
           sharedTitle.value = handler.mediaItem.value?.title;
           _sendState();
         }
+      case 'have':
+      case 'need':
+        final answer = _answer;
+        if (link.isHost && m['key'] == _sentKey && answer != null && !answer.isCompleted) {
+          answer.complete(m['t'] == 'have');
+        }
       case 'gap':
         if (link.isHost) gapMs.value = (m['ms'] as num?)?.toInt();
       case 'cmd':
@@ -261,10 +304,25 @@ class SyncEngine {
   /// right behind this message.
   void _rxStart(Map<String, dynamic> m) {
     _sink?.close();
+    _sink = null;
     final key = '${m['key']}';
     final ext = '${m['ext'] ?? 'audio'}';
     _rxKey = key;
     _rxMeta = m;
+
+    // Already in your library? Play your own copy: no download.
+    final mine = findLocal(
+      '${m['title'] ?? ''}',
+      '${m['artist'] ?? ''}',
+      (m['dur'] as num?)?.toInt() ?? 0,
+    );
+    if (mine != null && File(mine.path).existsSync()) {
+      link.sendJson({'t': 'have', 'key': key});
+      unawaited(_playOwnCopy(key, mine, m));
+      return; // (an older host may still send pieces: they're ignored)
+    }
+    if (m['v'] == 2) link.sendJson({'t': 'need', 'key': key});
+
     _rxSize = (m['size'] as num?)?.toInt() ?? 0;
     _rxGot = 0;
     _rxPath = '${_dir.path}/song_$key.$ext';
@@ -301,13 +359,7 @@ class SyncEngine {
         await File('${_dir.path}/song_$key.$lyricsExt').writeAsString(lyrics);
       }
 
-      Uri? artUri;
-      final art = meta['art'];
-      if (art is String) {
-        final artFile = File('${_dir.path}/art_$key.jpg');
-        await artFile.writeAsBytes(base64Decode(art));
-        artUri = Uri.file(artFile.path);
-      }
+      final artUri = await _saveArt(key, meta);
       if (_disposed || key != _rxKey) return; // a newer song is arriving
 
       await handler.loadRemote(
@@ -325,6 +377,37 @@ class SyncEngine {
     } catch (e) {
       debugPrint('Together: receiving the song failed: $e');
     }
+  }
+
+  /// The partner already had the song: load it from their own library.
+  Future<void> _playOwnCopy(String key, Song mine, Map<String, dynamic> meta) async {
+    try {
+      final artUri = await _saveArt(key, meta);
+      if (_disposed || key != _rxKey) return;
+      await handler.loadRemote(
+        path: mine.path,
+        title: '${meta['title'] ?? mine.title}',
+        artist: '${meta['artist'] ?? mine.artist}',
+        duration: mine.duration,
+        artUri: artUri,
+      );
+      _loadedKey = key;
+      transfer.value = null;
+      sharedTitle.value = '${meta['title'] ?? mine.title}';
+      link.sendJson({'t': 'ready', 'key': key});
+      unawaited(_deleteFiles(keep: key));
+    } catch (e) {
+      debugPrint('Together: playing your own copy failed: $e');
+    }
+  }
+
+  /// The small cover that came with the song, saved for the notification.
+  Future<Uri?> _saveArt(String key, Map<String, dynamic> meta) async {
+    final art = meta['art'];
+    if (art is! String) return null;
+    final artFile = File('${_dir.path}/art_$key.jpg');
+    await artFile.writeAsBytes(base64Decode(art));
+    return Uri.file(artFile.path);
   }
 
   /// Match the host: same song position, same playing / paused.

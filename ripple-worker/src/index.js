@@ -7,6 +7,7 @@
 //   POST /push/unregister  → forget it (sign-out)                { token }
 //   POST /push/invite      → wake the partner: "X wants to listen together"
 //   POST /push/cancel      → take the invite back
+//   POST /account/delete   → delete the account and everything stored about it
 //   POST /admin/codes         → create a promo code      (needs ADMIN_TOKEN)
 //   POST /admin/codes/list    → list all promo codes     (needs ADMIN_TOKEN)
 //   POST /admin/codes/delete  → delete one code or all   (needs ADMIN_TOKEN)
@@ -62,6 +63,8 @@ export default {
           return await withUser(request, env, pushInvite);
         case '/push/cancel':
           return await withUser(request, env, pushCancel);
+        case '/account/delete':
+          return await withUser(request, env, deleteAccount);
         case '/admin/codes':
           return await asAdmin(request, env, createCode);
         case '/admin/codes/list':
@@ -328,6 +331,63 @@ async function pushTo(env, uid, data) {
   }
   await removeTokens(env, uid, dead);
   return sent;
+}
+
+// ---------------------------------------------------------------- account
+
+/**
+ * Deletes everything stored about this user, then the sign-in account:
+ * their link (for both people) and its session, invite codes they made,
+ * Premium, wrong-code counter, push addresses and code redemptions.
+ */
+async function deleteAccount(uid, env) {
+  const root = docRoot(env);
+  const names = [
+    `${root}/premium/${uid}`,
+    `${root}/pushTokens/${uid}`,
+    `${root}/redeemAttempts/${uid}`,
+  ];
+
+  const pair = await pairOf(uid, env);
+  if (pair) {
+    for (const sub of ['hostCandidates', 'guestCandidates']) {
+      for (const d of await listDocs(env, `sessions/${pair.pairId}/${sub}`)) names.push(d.name);
+    }
+    names.push(`${root}/sessions/${pair.pairId}`, `${root}/pairs/${pair.pairId}`);
+  }
+
+  const codes = await firestore(env, ':runQuery', {
+    structuredQuery: {
+      from: [{ collectionId: 'pairCodes' }],
+      where: { fieldFilter: { field: { fieldPath: 'owner' }, op: 'EQUAL', value: { stringValue: uid } } },
+    },
+  });
+  for (const r of codes) if (r.document) names.push(r.document.name);
+
+  for (const d of await listDocs(env, 'promoCodes')) names.push(`${d.name}/redemptions/${uid}`);
+
+  for (let i = 0; i < names.length; i += 400) {
+    await firestore(env, ':commit', { writes: names.slice(i, i + 400).map((n) => ({ delete: n })) });
+  }
+
+  // The Firebase sign-in account itself.
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/accounts:delete`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${await googleToken(env)}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ localId: uid }),
+    },
+  );
+  if (!res.ok) {
+    console.log('Auth delete failed', res.status, (await res.text()).slice(0, 300));
+    return json({ message: 'Your data was deleted, but the sign-in account could not be. Email rohan251@outlook.com.' }, 502);
+  }
+  console.log(`Deleted account ${uid} (${names.length} records)`);
+  return json({ ok: true });
 }
 
 // ---------------------------------------------------------------- promo codes
@@ -640,7 +700,11 @@ async function googleToken(env) {
   const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
   const key = await importPKCS8(sa.private_key, 'RS256');
   const assertion = await new SignJWT({
-    scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging',
+    scope: [
+      'https://www.googleapis.com/auth/datastore',
+      'https://www.googleapis.com/auth/firebase.messaging',
+      'https://www.googleapis.com/auth/identitytoolkit', // deleting accounts
+    ].join(' '),
   })
     .setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid: sa.private_key_id })
     .setIssuer(sa.client_email)

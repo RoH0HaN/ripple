@@ -25,7 +25,7 @@ Listen Together is optional. To use it you sign in with Google.
 - **Your Google account:** your name, email address, profile photo and a Google account ID are handled by Google Firebase Authentication.
 - **Linking:** when you link with someone, Firebase Firestore stores a record with both of your account IDs, names and photos and the date you linked. The 6-character invite code is stored for up to 10 minutes. Unlinking deletes the link record.
 - **Sessions:** while you listen together, the two phones exchange connection details through Firestore, including network addresses such as IP addresses. These are deleted when the session ends.
-- **The music itself:** the song you play, its cover, title, artist and any lyrics file next to it are sent **directly to your partner's phone**, encrypted, and are not stored on any server of mine. On your partner's phone they are kept only in temporary files, which are cleared when the next song arrives or a new session starts.
+- **The music itself:** your partner's phone is first told the song's title, artist and length. If they already have the same song in their own library, it plays their copy and the file is **not sent**. Otherwise the song, its cover and any lyrics file next to it are sent **directly to your partner's phone**, encrypted, and are not stored on any server of mine. On your partner's phone they are kept only in temporary files, which are cleared when the next song arrives or a new session starts.
 - **Relay (long-distance mode):** if a direct connection is blocked and you have Premium, the encrypted connection is passed through Cloudflare's TURN relay. Cloudflare handles the encrypted traffic and your network address; it can't read the music.
 
 ## Invite notifications
@@ -61,11 +61,15 @@ Each of these services may see your phone's network address when Ripple connects
 - **Premium records:** for as long as your Premium lasts, and afterwards as a record of the codes you used.
 - **Push addresses:** until you sign out, uninstall Ripple, or the address expires.
 - **Crash reports:** 90 days.
-- **Your Firebase account:** until you ask me to delete it.
+- **Your Firebase account:** until you delete it.
 
 ## Your choices and rights
 
-You can use Ripple as a music player without signing in. You can sign out and unlink at any time. To see, correct or delete the information connected to your account, email **rohan251@outlook.com** from the address you signed in with, and I will reply within 30 days. These rights include those under India's Digital Personal Data Protection Act, 2023.
+You can use Ripple as a music player without signing in. You can sign out and unlink at any time.
+
+**Delete your account:** in Ripple, open **Settings → About → Delete account**. This immediately deletes your sign-in account and everything my server stores about you: your link (for both of you), any session, invite codes, Premium, wrong-code records and push addresses. Your music, playlists and favourites stay on your phone until you uninstall Ripple.
+
+To see or correct the information connected to your account, or if you can't delete it in the app, email **rohan251@outlook.com** from the address you signed in with, and I will reply within 30 days. These rights include those under India's Digital Personal Data Protection Act, 2023.
 
 ## Security
 
