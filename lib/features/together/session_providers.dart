@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/push/push.dart';
 import '../settings/settings_provider.dart';
 import '../auth/auth_providers.dart';
 import '../library/library_providers.dart';
@@ -84,6 +85,7 @@ class TogetherController extends Notifier<TogetherSession?> {
         // sends the current song as soon as the partner connects.
         await session.link.host();
         await session.sync.start();
+        Push.sendInvite(); // wakes their phone even if Ripple is closed
       } else {
         // The engine listens first, so not a single piece of the song
         // arriving right after connecting is missed.
@@ -101,6 +103,12 @@ class TogetherController extends Notifier<TogetherSession?> {
   Future<void> leave() async {
     final session = state;
     state = null;
+    // Left before they joined: take back the invite on their phone.
+    if (session != null &&
+        session.link.isHost &&
+        session.link.status.value != LinkStatus.connected) {
+      Push.cancelInvite();
+    }
     await session?.close(endSession: true);
   }
 }

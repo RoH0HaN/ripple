@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/notifications/invite_notifications.dart';
+import '../../core/push/push.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/update/updater.dart';
 import '../../core/widgets/dialogs.dart';
@@ -72,6 +73,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   void initState() {
     super.initState();
     InviteNotifications.onAction = _onInviteAction;
+    // Signed in (now or at start-up): let the Worker know where to send invites.
+    ref.listenManual(authUserProvider, (_, next) {
+      final user = next.value;
+      if (user != null) Push.register(user.uid);
+    }, fireImmediately: true);
   }
 
   @override
@@ -88,6 +94,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     Navigator.of(context).popUntil((route) => route.isFirst);
     _select(1);
     if (action != InviteNotifications.join) return;
+    // Ripple may have just been started by this tap: sign-in and the link
+    // are still loading. Wait for them (up to 8 s) before joining.
+    for (var i = 0; i < 40 && ref.read(pairingProvider).value == null; i++) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      if (!mounted) return;
+    }
     try {
       await ref.read(togetherProvider.notifier).join();
     } catch (e) {

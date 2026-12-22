@@ -44,6 +44,10 @@ class PremiumException implements Exception {
   String toString() => message;
 }
 
+/// Calls the Worker as the signed-in user (also used by push).
+Future<Map<String, dynamic>> workerCall(String path, [Map<String, dynamic>? body]) =>
+    _call(path, body);
+
 Future<Map<String, dynamic>> _call(String path, [Map<String, dynamic>? body]) async {
   final user = FirebaseAuth.instance.currentUser;
   if (user == null) throw PremiumException('Sign in first.');

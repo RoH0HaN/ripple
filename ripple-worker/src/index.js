@@ -3,6 +3,10 @@
 //   POST /turn     → TURN relay credentials for Listen Together (Premium)
 //   POST /status   → this account's Premium (or its partner's)
 //   POST /redeem   → redeem a promo code  { "code": "CSE2026" }
+//   POST /push/register    → remember this phone's push address  { token }
+//   POST /push/unregister  → forget it (sign-out)                { token }
+//   POST /push/invite      → wake the partner: "X wants to listen together"
+//   POST /push/cancel      → take the invite back
 //   POST /admin/codes         → create a promo code      (needs ADMIN_TOKEN)
 //   POST /admin/codes/list    → list all promo codes     (needs ADMIN_TOKEN)
 //   POST /admin/codes/delete  → delete one code or all   (needs ADMIN_TOKEN)
@@ -19,6 +23,8 @@
 //   promoCodes/{CODE}                   { days, maxUses, uses, expiresAt, createdAt }
 //   promoCodes/{CODE}/redemptions/{uid} { at: timestamp }
 //   redeemAttempts/{uid}                { count, since: timestamp }  (wrong codes, per hour)
+//   pushTokens/{uid}                    { tokens: [string], lastInvite: timestamp }
+//   sessions/{pairId}                   { host, createdAt, … }  (the app's)
 //   pairs/{uidA_uidB}                   { members: [uidA, uidB], … }  (the app's)
 //
 // Secrets (npx wrangler secret put NAME):
@@ -48,6 +54,14 @@ export default {
           return await withUser(request, env, async (uid) => json(await access(uid, env)));
         case '/redeem':
           return await withUser(request, env, redeem);
+        case '/push/register':
+          return await withUser(request, env, pushRegister);
+        case '/push/unregister':
+          return await withUser(request, env, pushUnregister);
+        case '/push/invite':
+          return await withUser(request, env, pushInvite);
+        case '/push/cancel':
+          return await withUser(request, env, pushCancel);
         case '/admin/codes':
           return await asAdmin(request, env, createCode);
         case '/admin/codes/list':
@@ -69,12 +83,12 @@ export default {
 // ---------------------------------------------------------------- users
 
 async function withUser(request, env, handler) {
-  const uid = await signedInUser(request, env);
-  if (!uid) return json({ message: 'Sign in first.' }, 401);
-  return handler(uid, env, request);
+  const claims = await signedInUser(request, env);
+  if (!claims) return json({ message: 'Sign in first.' }, 401);
+  return handler(claims.sub, env, request, claims);
 }
 
-/** The Firebase user id if the request carries a valid ID token, else null. */
+/** The ID token's claims (sub = user id, name, …) if valid, else null. */
 async function signedInUser(request, env) {
   const auth = request.headers.get('Authorization') ?? '';
   if (!auth.startsWith('Bearer ')) return null;
@@ -83,7 +97,7 @@ async function signedInUser(request, env) {
       issuer: `https://securetoken.google.com/${env.FIREBASE_PROJECT_ID}`,
       audience: env.FIREBASE_PROJECT_ID,
     });
-    return payload.sub ?? null;
+    return payload.sub ? payload : null;
   } catch (e) {
     console.log('Bad token:', e.message);
     return null;
@@ -123,6 +137,11 @@ async function premiumUntil(uid, env, transaction) {
 }
 
 async function partnerOf(uid, env) {
+  return (await pairOf(uid, env))?.partner ?? null;
+}
+
+/** { pairId, partner } for this user's link, or null. */
+async function pairOf(uid, env) {
   const rows = await firestore(env, ':runQuery', {
     structuredQuery: {
       from: [{ collectionId: 'pairs' }],
@@ -136,8 +155,11 @@ async function partnerOf(uid, env) {
       limit: 1,
     },
   });
-  const members = rows.find((r) => r.document)?.document.fields?.members?.arrayValue?.values ?? [];
-  return members.map((v) => v.stringValue).find((m) => m && m !== uid) ?? null;
+  const doc = rows.find((r) => r.document)?.document;
+  if (!doc) return null;
+  const members = doc.fields?.members?.arrayValue?.values ?? [];
+  const partner = members.map((v) => v.stringValue).find((m) => m && m !== uid);
+  return partner ? { pairId: doc.name.split('/').pop(), partner } : null;
 }
 
 // ---------------------------------------------------------------- relay
@@ -163,6 +185,149 @@ async function turnCredentials(uid, env) {
   }
   const data = await res.json();
   return json({ iceServers: data.iceServers, ttl: CREDENTIAL_TTL });
+}
+
+// ---------------------------------------------------------------- push
+
+const TOKEN_PATTERN = /^[A-Za-z0-9:_\-]{20,400}$/;
+const MAX_TOKENS = 5; // phones per account
+const INVITE_GAP_MS = 15 * 1000; // at most one invite push every 15 s
+const SESSION_FRESH_MS = 2 * 60 * 1000; // the session must have just started
+
+async function pushRegister(uid, env, request) {
+  const { token } = await request.json().catch(() => ({}));
+  if (!TOKEN_PATTERN.test(token ?? '')) return json({ message: 'bad token' }, 400);
+  const doc = await getDoc(env, `pushTokens/${uid}`);
+  const old = (doc?.fields?.tokens?.arrayValue?.values ?? []).map((v) => v.stringValue);
+  // Newest last; keep the most recent few phones.
+  const tokens = [...old.filter((t) => t !== token), token].slice(-MAX_TOKENS);
+  await firestore(env, ':commit', {
+    writes: [{
+      update: {
+        name: `${docRoot(env)}/pushTokens/${uid}`,
+        fields: { tokens: { arrayValue: { values: tokens.map((t) => ({ stringValue: t })) } } },
+      },
+      updateMask: { fieldPaths: ['tokens'] },
+    }],
+  });
+  return json({ ok: true });
+}
+
+async function pushUnregister(uid, env, request) {
+  const { token } = await request.json().catch(() => ({}));
+  if (!TOKEN_PATTERN.test(token ?? '')) return json({ message: 'bad token' }, 400);
+  await removeTokens(env, uid, [token]);
+  return json({ ok: true });
+}
+
+async function removeTokens(env, uid, tokens) {
+  if (!tokens.length) return;
+  await firestore(env, ':commit', {
+    writes: [{
+      transform: {
+        document: `${docRoot(env)}/pushTokens/${uid}`,
+        fieldTransforms: [{
+          fieldPath: 'tokens',
+          removeAllFromArray: { values: tokens.map((t) => ({ stringValue: t })) },
+        }],
+      },
+    }],
+  });
+}
+
+/**
+ * "X wants to listen together". Only if the caller is linked, has JUST
+ * started a session as its host, and hasn't sent one in the last 15 s.
+ */
+async function pushInvite(uid, env, _request, claims) {
+  const pair = await pairOf(uid, env);
+  if (!pair) {
+    console.log(`Invite from ${uid}: not linked`);
+    return json({ message: 'Not linked.' }, 403);
+  }
+
+  const session = await getDoc(env, `sessions/${pair.pairId}`);
+  const host = session?.fields?.host?.stringValue;
+  const created = timeOf(session?.fields?.createdAt);
+  if (host !== uid || Date.now() - created > SESSION_FRESH_MS) {
+    console.log(`Invite from ${uid}: no fresh session (host=${host}, age=${Date.now() - created} ms)`);
+    return json({ message: 'No session to invite to.' }, 409);
+  }
+
+  // Throttle on the sender's own record.
+  const mine = await getDoc(env, `pushTokens/${uid}`);
+  if (Date.now() - timeOf(mine?.fields?.lastInvite) < INVITE_GAP_MS) {
+    console.log(`Invite from ${uid}: skipped, sent one less than 15 s ago`);
+    return json({ ok: true, skipped: 'too soon' });
+  }
+  await firestore(env, ':commit', {
+    writes: [{
+      update: {
+        name: `${docRoot(env)}/pushTokens/${uid}`,
+        fields: { lastInvite: { timestampValue: new Date().toISOString() } },
+      },
+      updateMask: { fieldPaths: ['lastInvite'] },
+    }],
+  });
+
+  const name = String(claims.name ?? 'Your partner').slice(0, 60);
+  // ("from" is reserved by Firebase in data messages, hence "sender".)
+  const sent = await pushTo(env, pair.partner, { type: 'invite', sender: name, pairId: pair.pairId });
+  console.log(`Invite ${uid} → ${pair.partner}: pushed to ${sent} phone(s)`);
+  return json({ ok: true, sent });
+}
+
+async function pushCancel(uid, env) {
+  const pair = await pairOf(uid, env);
+  if (!pair) return json({ message: 'Not linked.' }, 403);
+  const sent = await pushTo(env, pair.partner, { type: 'invite_cancel', pairId: pair.pairId });
+  return json({ ok: true, sent });
+}
+
+/** Sends a data message to every phone of [uid]; drops dead addresses. */
+async function pushTo(env, uid, data) {
+  const doc = await getDoc(env, `pushTokens/${uid}`);
+  const tokens = (doc?.fields?.tokens?.arrayValue?.values ?? []).map((v) => v.stringValue);
+  if (!tokens.length) console.log(`Push to ${uid}: no phones registered (Ripple not opened since the update?)`);
+  const dead = [];
+  let sent = 0;
+  for (const token of tokens) {
+    const res = await fetch(
+      `https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${await googleToken(env)}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: {
+            token,
+            data,
+            // High priority wakes a sleeping phone; an invite is stale after 10 min.
+            android: { priority: 'HIGH', ttl: '600s', collapse_key: 'together' },
+          },
+        }),
+      },
+    );
+    if (res.ok) {
+      sent++;
+      console.log(`FCM accepted ${data.type} for …${token.slice(-6)}`);
+    } else {
+      const text = await res.text();
+      // The app was uninstalled or the address expired: forget it.
+      console.log('FCM refused', res.status, text.slice(0, 300));
+      // Only forget the address when FCM says the ADDRESS is bad, not
+      // when something else in the message was wrong.
+      const badAddress =
+        res.status === 404 ||
+        /UNREGISTERED/.test(text) ||
+        (/INVALID_ARGUMENT/.test(text) && /registration token|message\.token/i.test(text));
+      if (badAddress) dead.push(token);
+    }
+  }
+  await removeTokens(env, uid, dead);
+  return sent;
 }
 
 // ---------------------------------------------------------------- promo codes
@@ -474,7 +639,9 @@ async function googleToken(env) {
 
   const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
   const key = await importPKCS8(sa.private_key, 'RS256');
-  const assertion = await new SignJWT({ scope: 'https://www.googleapis.com/auth/datastore' })
+  const assertion = await new SignJWT({
+    scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging',
+  })
     .setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid: sa.private_key_id })
     .setIssuer(sa.client_email)
     .setSubject(sa.client_email)

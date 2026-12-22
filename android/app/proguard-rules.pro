@@ -20,3 +20,7 @@
 
 # Referenced by Flutter's deferred components, not used by Ripple
 -dontwarn com.google.android.play.core.**
+
+# Crash reports: keep file names and line numbers in stack traces
+-keepattributes SourceFile,LineNumberTable
+-keep public class * extends java.lang.Exception

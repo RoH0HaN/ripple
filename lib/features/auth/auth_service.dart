@@ -1,6 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../core/push/push.dart';
+
 /// The "client_type": 3 client_id from android/app/google-services.json
 const _webClientId =
     '1028006829432-r13j8gbbipf7r5u6obtt118nfmmt9n3h.apps.googleusercontent.com';
@@ -38,6 +40,7 @@ class AuthService {
 
   Future<void> signOut() async {
     await _ready();
+    await Push.unregister(); // while still signed in, so the Worker knows who
     await GoogleSignIn.instance.signOut();
     await _auth.signOut();
   }

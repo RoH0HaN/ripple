@@ -4,7 +4,7 @@
 const privacyPolicyText = r'''
 # Privacy Policy
 
-**Effective date:** 21 December 2026
+**Effective date:** 22 December 2026
 
 Ripple is a music player for Android made by Rohan Debnath ("I", "me"). This policy explains what information Ripple uses, where it goes, and the choices you have. If you have a question, email **rohan251@outlook.com**.
 
@@ -12,7 +12,7 @@ Ripple is a music player for Android made by Rohan Debnath ("I", "me"). This pol
 
 - **Your music stays on your phone.** Ripple has no server that stores your songs.
 - **You only share data when you use Listen Together**, which needs a Google sign-in.
-- **No ads, no tracking, no analytics.** I never sell or rent your information.
+- **No ads, no tracking, no analytics.** I never sell or rent your information. If Ripple crashes, a crash report is sent so I can fix it.
 
 ## Information that stays on your phone
 
@@ -28,6 +28,14 @@ Listen Together is optional. To use it you sign in with Google.
 - **The music itself:** the song you play, its cover, title, artist and any lyrics file next to it are sent **directly to your partner's phone**, encrypted, and are not stored on any server of mine. On your partner's phone they are kept only in temporary files, which are cleared when the next song arrives or a new session starts.
 - **Relay (long-distance mode):** if a direct connection is blocked and you have Premium, the encrypted connection is passed through Cloudflare's TURN relay. Cloudflare handles the encrypted traffic and your network address; it can't read the music.
 
+## Invite notifications
+
+So that invites reach you even when Ripple is closed, Ripple gets a push address for your phone from Google Firebase Cloud Messaging and sends it to my server, which stores it with your account ID (up to 5 phones per account). When your linked partner starts a session, my server sends your phone a small message containing their name. Signing out removes your phone's push address, and addresses of uninstalled apps are deleted automatically.
+
+## Crash reports
+
+If Ripple crashes or hits a serious error, Google Firebase Crashlytics sends a crash report: what went wrong and where in the code, your phone model, Android version, Ripple version, and a random installation ID. It doesn't include your name, email, music or files. I use these reports only to find and fix bugs, and Crashlytics deletes them after 90 days.
+
 ## Premium and promo codes
 
 When you redeem a promo code, my server (a Cloudflare Worker) stores your account ID, the date your Premium ends, which code you used and when. Promo codes are sold directly by email. Ripple itself never asks for or stores card or bank details.
@@ -36,14 +44,14 @@ When you redeem a promo code, my server (a Cloudflare Worker) stores your accoun
 
 - **LRCLIB** (lrclib.net): to find lyrics, Ripple sends the song's title, artist, album and length. Lyrics found are saved on your phone.
 - **GitHub:** Ripple checks GitHub Releases for new versions and downloads updates from there.
-- **Google Firebase** (Authentication, a global Google service, and Firestore, with data stored in India in the Mumbai region) and **Cloudflare** (Workers and Realtime TURN) process data on my behalf as described above.
+- **Google Firebase** (Authentication, Cloud Messaging and Crashlytics, which are global Google services, and Firestore, with data stored in India in the Mumbai region) and **Cloudflare** (Workers and Realtime TURN) process data on my behalf as described above.
 
 Each of these services may see your phone's network address when Ripple connects to it, and has its own privacy policy.
 
 ## Notifications and permissions
 
 - **Music and audio access:** to find and play your songs.
-- **Notifications:** for playback controls and Listen Together invites. These are created on your phone.
+- **Notifications:** for playback controls and Listen Together invites.
 - **Install apps:** only when you choose to install an update.
 
 ## How long information is kept
@@ -51,6 +59,8 @@ Each of these services may see your phone's network address when Ripple connects
 - **Link records:** until either person unlinks.
 - **Session details:** until the session ends.
 - **Premium records:** for as long as your Premium lasts, and afterwards as a record of the codes you used.
+- **Push addresses:** until you sign out, uninstall Ripple, or the address expires.
+- **Crash reports:** 90 days.
 - **Your Firebase account:** until you ask me to delete it.
 
 ## Your choices and rights

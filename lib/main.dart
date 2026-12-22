@@ -1,4 +1,8 @@
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:audio_service/audio_service.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -6,6 +10,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'app.dart';
 import 'core/notifications/invite_notifications.dart';
+import 'core/push/push.dart';
 import 'core/database/app_database.dart';
 import 'core/database/database_provider.dart';
 import 'features/player/audio_handler.dart';
@@ -17,6 +22,18 @@ import 'firebase_options.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  // Crash reports: any crash on any phone shows up in the Firebase console
+  // (Crashlytics), with the line of code. Off while debugging on your laptop.
+  await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(!kDebugMode);
+  FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+  PlatformDispatcher.instance.onError = (error, stack) {
+    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    return true;
+  };
+
+  // Listen Together invites by push, even when Ripple is closed.
+  Push.init();
   // Liquid glass: shaders load when first used (it skips the eager
   // pre-warm on Android on purpose, so start-up isn't slowed down).
   await LiquidGlassWidgets.initialize();
