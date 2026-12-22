@@ -131,5 +131,9 @@ class TogetherController extends Notifier<TogetherSession?> {
       Push.cancelInvite();
     }
     await session?.close(endSession: true);
+    // The partner gets their own music back (the host kept theirs).
+    await ref
+        .read(audioHandlerProvider)
+        .restoreOwnQueue(ref.read(songsByIdProvider));
   }
 }

@@ -166,6 +166,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
       artUri: artUri,
       extras: const {'remote': true},
     );
+    rememberOwnQueue(); // the first shared song replaces your own queue
     _handledItemId = item.id;
     queue.add([item]);
     mediaItem.add(item);
@@ -173,6 +174,61 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
       [AudioSource.file(path)],
       initialIndex: 0,
       shuffleOrder: _order = _NextShuffleOrder(),
+    );
+  }
+
+  // ---------------- Your own music, around a session ----------------
+
+  /// What this phone was playing before it joined someone else's session
+  /// (Listen Together as the partner, or a Jam as a guest).
+  ({List<int> ids, int index, Duration position})? _own;
+
+  /// Joining someone else's session: remember your own queue, so leaving
+  /// brings it back. (Kept from the first join; a rejoin doesn't replace it.)
+  void rememberOwnQueue() {
+    if (_own != null) return;
+    final items = queue.value;
+    final current = player.currentIndex ?? 0;
+    final ids = <int>[];
+    var index = 0;
+    for (var i = 0; i < items.length; i++) {
+      final id = items[i].extras?['songId'];
+      if (id is! int) continue;
+      if (i < current) index++;
+      ids.add(id);
+    }
+    final onOwnSong =
+        current < items.length && items[current].extras?['songId'] is int;
+    _own = (
+      ids: ids,
+      index: index,
+      position: onOwnSong ? player.position : Duration.zero,
+    );
+  }
+
+  /// Left the session: your own queue comes back (paused, where you were).
+  /// Without one, the shared song is cleared, so nothing from the session
+  /// stays loaded.
+  Future<void> restoreOwnQueue(Map<int, Song> byId) async {
+    final own = _own;
+    _own = null;
+    // A song a session's host sent (not a Jam host's guest songs).
+    final extras = mediaItem.value?.extras;
+    final onShared = extras?['remote'] == true && extras?['jamPath'] == null;
+    if (own == null && !onShared) return;
+    await player.pause();
+    final songs = [for (final id in own?.ids ?? const <int>[]) ?byId[id]];
+    if (songs.isEmpty) {
+      await player.stop();
+      _handledItemId = null;
+      queue.add(const []);
+      mediaItem.add(null);
+      return;
+    }
+    await _load(
+      songs,
+      own!.index.clamp(0, songs.length - 1),
+      own.position,
     );
   }
 

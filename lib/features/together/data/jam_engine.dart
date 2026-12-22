@@ -322,9 +322,21 @@ class JamEngine {
   Completer<bool>? _answer; // partner: "have it" (true) or "send it" (false)
   int _peerProtocol = 0; // from "hello"; 0 = an older Ripple
 
+  Timer? _songSettle;
+
   void _startHost() {
-    // BehaviorSubject: fires right away with the current song too.
-    _subs.add(handler.mediaItem.listen(_hostSongChanged));
+    // BehaviorSubject: fires right away with the current song too. Waits a
+    // moment for the song to settle: starting a new list passes through
+    // other songs for a few milliseconds, and those mustn't be sent.
+    _subs.add(
+      handler.mediaItem.listen((_) {
+        _songSettle?.cancel();
+        _songSettle = Timer(
+          const Duration(milliseconds: 250),
+          () => _hostSongChanged(handler.mediaItem.value),
+        );
+      }),
+    );
     _subs.add(handler.player.playingStream.listen((_) => _sendState()));
     _subs.add(
       handler.player.positionDiscontinuityStream.listen((_) => _sendState()),
@@ -488,6 +500,7 @@ class JamEngine {
   bool _queueSending = false;
   bool _queueAgain = false;
   final _artSent = <String>{};
+  String? _lastQueue; // the last copy sent
 
   /// Covers for the shared queue, by song key (shared by every engine).
   static final _artCache = <String, String?>{};
@@ -534,12 +547,18 @@ class JamEngine {
           });
         }
         if (_disposed || !link.isOpen) return;
-        debugPrint('Jam: queue sent (${items.length} songs)');
-        link.sendJson({
+        final message = {
           't': 'queue',
           'items': items,
           'shuffle': handler.player.shuffleModeEnabled,
-        });
+        };
+        // Nothing changed since the last copy: don't send it again.
+        final text = jsonEncode(message);
+        if (text != _lastQueue) {
+          _lastQueue = text;
+          debugPrint('Jam: queue sent (${items.length} songs)');
+          link.sendJson(message);
+        }
         for (final item in needArt) {
           final key = keyOf(item);
           if (key == null || _artSent.contains(key)) continue;
@@ -691,6 +710,7 @@ class JamEngine {
           debugPrint('Jam: the guest said hello (v${m['v']})');
           _peerProtocol = (m['v'] as num?)?.toInt() ?? 0;
           _artSent.clear();
+          _lastQueue = null; // a (new) guest: send it even if unchanged
           unawaited(_sendQueue());
           _maybeSendNext();
         }
@@ -1275,6 +1295,7 @@ class JamEngine {
     _queueTimer?.cancel();
     _watchdog?.cancel();
     _helloTimer?.cancel();
+    _songSettle?.cancel();
     link.status.removeListener(_onStatus);
     for (final s in _subs) {
       await s.cancel();

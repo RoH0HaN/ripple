@@ -369,7 +369,7 @@ class JamController extends Notifier<JamSession?> {
     if (code.length != 6) {
       throw JamException('A Jam code has 6 letters and numbers');
     }
-    await leave();
+    await leave(restore: !auto); // knocking again: keep the session's song
 
     final jamDoc = _db.collection('jams').doc(code);
     final snap = await jamDoc.get();
@@ -622,8 +622,9 @@ class JamController extends Notifier<JamSession?> {
     }
   }
 
-  /// Leave the Jam (guest), or end it for everyone (host).
-  Future<void> leave() async {
+  /// Leave the Jam (guest), or end it for everyone (host). A guest gets
+  /// their own music back ([restore]; not when knocking again).
+  Future<void> leave({bool restore = true}) async {
     final jam = state;
     if (jam != null && !jam._closed) {
       debugPrint(jam.isHost ? 'Jam: ending the Jam' : 'Jam: leaving the Jam');
@@ -631,6 +632,11 @@ class JamController extends Notifier<JamSession?> {
     state = null;
     ref.read(jamControlsLockedProvider.notifier).set(null);
     await _closeAll(jam, endJam: true);
+    if (restore) {
+      await ref
+          .read(audioHandlerProvider)
+          .restoreOwnQueue(ref.read(songsByIdProvider));
+    }
   }
 
   Future<void> _closeAll(JamSession? jam, {required bool endJam}) async {
