@@ -4,6 +4,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../together/together_pill.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/database/database_provider.dart';
 import '../../core/theme/ripple_colors.dart';
@@ -65,7 +66,9 @@ class NowPlayingScreen extends ConsumerWidget {
                       onTap: () => Navigator.of(context).pop(),
                     ),
                     Expanded(
-                      child: Column(
+                      child: TogetherPill(
+                        // During Listen Together: "Listening with … · In sync".
+                        fallback: Column(
                         children: [
                           Text(
                             'PLAYING FROM',
@@ -82,6 +85,7 @@ class NowPlayingScreen extends ConsumerWidget {
                           ),
                         ],
                       ),
+                      ),
                     ),
                     Builder(
                       builder: (button) => GlassCircleButton(
@@ -90,12 +94,22 @@ class NowPlayingScreen extends ConsumerWidget {
                           final song = songId == null
                               ? null
                               : ref.read(songsByIdProvider)[songId];
+                          final leave = leaveSessionAction(ref);
                           if (song != null) {
                             showSongOptions(
                               context,
                               ref,
                               song,
                               from: rectOf(button),
+                              extra: [?leave],
+                            );
+                          } else if (leave != null) {
+                            // A song your partner sent isn't in your library:
+                            // the menu just offers leaving the session.
+                            showActionSheet(
+                              context,
+                              title: 'Listening together',
+                              actions: [leave],
                             );
                           }
                         },

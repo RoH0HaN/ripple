@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
     show GlassTabBarAccessoryPlacement, GlassTabBarAccessoryPlacementScope;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../together/together_pill.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
@@ -81,12 +82,24 @@ class MiniPlayer extends ConsumerWidget {
           padding: EdgeInsets.only(left: inline ? 8 : 9, right: 6),
           child: Row(
             children: [
-              ArtworkImage(
-                songId: item.extras?['songId'] as int?,
-                fileUri: item.artUri,
-                seed: item.title,
-                size: art,
-                radius: art / 2,
+              // Cover, with your partner's photo on its corner while you're
+              // listening together.
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  ArtworkImage(
+                    songId: item.extras?['songId'] as int?,
+                    fileUri: item.artUri,
+                    seed: item.title,
+                    size: art,
+                    radius: art / 2,
+                  ),
+                  Positioned(
+                    right: -4,
+                    bottom: -4,
+                    child: PartnerBadge(size: inline ? 14 : 18),
+                  ),
+                ],
               ),
               SizedBox(width: inline ? 8 : 11),
               Expanded(
