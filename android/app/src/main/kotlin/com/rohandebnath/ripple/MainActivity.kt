@@ -12,15 +12,24 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
+import android.media.audiofx.Equalizer
 import android.net.Uri
 import android.util.Size
 import java.io.ByteArrayOutputStream
+import kotlin.math.roundToInt
 
 class MainActivity : AudioServiceActivity() {
     // Reading thousands of songs is slow, so do it off the main thread.
     private val io = Executors.newSingleThreadExecutor()
     private val art = Executors.newFixedThreadPool(3)
     private val main = Handler(Looper.getMainLooper())
+
+    // The equalizer is kept outside the activity: the music (and its
+    // equalizer) keeps going in the background after the screen is closed.
+    companion object {
+        private var equalizer: Equalizer? = null
+        private var session = 0
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -46,6 +55,60 @@ class MainActivity : AudioServiceActivity() {
                         main.post { result.success(bytes) } // null = no cover
                     }
                     else -> result.notImplemented()
+                }
+            }
+
+        // Ripple's equalizer (lib/features/player/equalizer.dart). It sits on
+        // the player's audio session, apart from how songs are loaded.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ripple/equalizer")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "attach" -> {
+                            val id = call.argument<Int>("session") ?: 0
+                            if (id != session || equalizer == null) {
+                                equalizer?.release()
+                                equalizer = null
+                                session = id
+                                if (id != 0) equalizer = Equalizer(0, id)
+                            }
+                            val eq = equalizer
+                            if (eq == null) {
+                                result.success(null)
+                            } else {
+                                val range = eq.bandLevelRange
+                                result.success(
+                                    mapOf(
+                                        "min" to range[0] / 100.0,
+                                        "max" to range[1] / 100.0,
+                                        "bands" to (0 until eq.numberOfBands.toInt()).map {
+                                            eq.getCenterFreq(it.toShort()) / 1000.0
+                                        },
+                                    )
+                                )
+                            }
+                        }
+                        "apply" -> {
+                            val eq = equalizer
+                            if (eq != null) {
+                                val on = call.argument<Boolean>("enabled") ?: false
+                                val gains = call.argument<List<Double>>("gains") ?: emptyList()
+                                if (on) {
+                                    gains.forEachIndexed { i, db ->
+                                        if (i < eq.numberOfBands) {
+                                            eq.setBandLevel(i.toShort(), (db * 100).roundToInt().toShort())
+                                        }
+                                    }
+                                }
+                                eq.enabled = on
+                            }
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (t: Throwable) {
+                    // Some phones refuse an equalizer: tell Dart, keep playing.
+                    result.error("equalizer", t.message, null)
                 }
             }
     }

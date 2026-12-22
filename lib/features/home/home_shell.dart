@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../player/equalizer.dart';
 import '../../core/notifications/invite_notifications.dart';
 import '../../core/push/push.dart';
 import '../../core/theme/ripple_colors.dart';
@@ -77,6 +78,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   void initState() {
     super.initState();
     InviteNotifications.onAction = _onInviteAction;
+    // Put back the saved equalizer as soon as the app starts.
+    ref.read(equalizerProvider);
     // Signed in (now or at start-up): let the Worker know where to send invites.
     ref.listenManual(authUserProvider, (_, next) {
       final user = next.value;

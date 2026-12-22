@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassProgressIndicator;
 
+import '../player/equalizer.dart';
+import '../player/equalizer_screen.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/update/updater.dart';
 import '../legal/legal_screen.dart';
@@ -88,9 +90,14 @@ class SettingsScreen extends ConsumerWidget {
         const SectionLabel('Playback'),
         PopIn(
           index: 2,
-          child: const _Group(
+          child: _Group(
           children: [
             _Row(
+              title: 'Equalizer',
+              trailing: _Value(ref.watch(equalizerProvider).label),
+              onTap: () => Navigator.of(context).push(EqualizerScreen.route()),
+            ),
+            const _Row(
               title: 'Remember position',
               subtitle: 'For files longer than 20 minutes',
             ),

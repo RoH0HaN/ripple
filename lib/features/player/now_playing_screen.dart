@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../together/together_pill.dart';
+import 'equalizer.dart';
+import 'equalizer_screen.dart';
 import 'sleep_timer.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/database/database_provider.dart';
@@ -97,13 +99,18 @@ class NowPlayingScreen extends ConsumerWidget {
                               : ref.read(songsByIdProvider)[songId];
                           final leave = leaveSessionAction(ref);
                           final sleep = sleepTimerAction(context, ref);
+                          final eq = sheetAction(
+                            RippleIcons.equalizer,
+                            'Equalizer · ${ref.read(equalizerProvider).label}',
+                            () => Navigator.of(context).push(EqualizerScreen.route()),
+                          );
                           if (song != null) {
                             showSongOptions(
                               context,
                               ref,
                               song,
                               from: rectOf(button),
-                              extra: [sleep, ?leave],
+                              extra: [sleep, eq, ?leave],
                             );
                           } else if (leave != null) {
                             // A song your partner sent isn't in your library:
@@ -111,7 +118,7 @@ class NowPlayingScreen extends ConsumerWidget {
                             showActionSheet(
                               context,
                               title: 'Listening together',
-                              actions: [sleep, leave],
+                              actions: [sleep, eq, leave],
                             );
                           }
                         },

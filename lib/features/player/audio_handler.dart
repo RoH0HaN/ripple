@@ -19,6 +19,9 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   final AppDatabase db;
+  // No audio effects inside the player: they broke loading. The equalizer
+  // attaches to the player's sound from the Android side instead (see
+  // equalizer.dart and MainActivity.kt).
   final AudioPlayer player = AudioPlayer();
 
   /// Files at least this long remember where you stopped.
