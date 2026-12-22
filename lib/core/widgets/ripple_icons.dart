@@ -25,6 +25,7 @@ class RippleIcons {
   static const more = CupertinoIcons.ellipsis;
   static const lyrics = CupertinoIcons.quote_bubble;
   static const upNext = CupertinoIcons.list_bullet;
+  static const sleep = CupertinoIcons.moon_zzz;
   static const playlistAdd = CupertinoIcons.text_badge_plus;
   static const album = CupertinoIcons.music_albums;
   static const artist = CupertinoIcons.music_mic;

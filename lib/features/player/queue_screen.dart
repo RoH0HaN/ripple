@@ -11,7 +11,11 @@ import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/slide_up_route.dart';
+import '../../core/widgets/dialogs.dart';
+import '../../core/database/database_provider.dart';
+import '../library/song_options_sheet.dart';
 import 'glow_providers.dart';
+import 'sleep_timer.dart';
 import 'player_providers.dart';
 
 typedef _Entry = ({int index, MediaItem item});
@@ -31,6 +35,46 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
   // Rows already being removed (a swipe can report twice: the button,
   // then the end of the swipe-away animation).
   final _removing = <String>{};
+
+  void _showQueueMenu(BuildContext context) {
+    final handler = ref.read(audioHandlerProvider);
+    final ids = handler.playOrderSongIds();
+    final hasUpNext = handler.upNext().isNotEmpty;
+    showActionSheet(
+      context,
+      title: 'Up Next',
+      actions: [
+        if (ids.isNotEmpty)
+          sheetAction(RippleIcons.playlistAdd, 'Save as playlist', () async {
+            final name = await askName(
+              context,
+              title: 'Save as playlist',
+              action: 'Save',
+            );
+            if (name == null || name.isEmpty) return;
+            final db = ref.read(databaseProvider);
+            final id = await db.createPlaylist(name);
+            for (final songId in ids) {
+              await db.addToPlaylist(id, songId);
+            }
+            if (context.mounted) {
+              showToast(
+                context,
+                'Saved ${ids.length} songs to $name',
+                icon: RippleIcons.check,
+              );
+            }
+          }),
+        sleepTimerAction(context, ref),
+        if (hasUpNext)
+          sheetAction(RippleIcons.delete, 'Clear Up Next', () async {
+            HapticFeedback.mediumImpact();
+            await handler.clearUpNext();
+            if (context.mounted) showToast(context, 'Cleared Up Next');
+          }, destructive: true),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -83,7 +127,19 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 44),
+                    // ••• : Save as playlist, Clear Up Next.
+                    GlassTapButton(
+                      onTap: () => _showQueueMenu(context),
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: RippleIcon(
+                          RippleIcons.more,
+                          size: 22,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 14),

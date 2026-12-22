@@ -240,6 +240,30 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     await _saveQueue();
   }
 
+  /// "Clear Up Next": keep only the song that's playing.
+  Future<void> clearUpNext() async {
+    final current = player.currentIndex;
+    final items = queue.value;
+    if (current == null || items.length <= 1) return;
+    queue.add([items[current]]);
+    if (current + 1 < items.length) {
+      await player.removeAudioSourceRange(current + 1, items.length);
+    }
+    if (current > 0) await player.removeAudioSourceRange(0, current);
+    await _saveQueue();
+  }
+
+  /// Library song ids in play order, starting with the one playing.
+  List<int> playOrderSongIds() {
+    final current = player.currentIndex;
+    final items = queue.value;
+    if (current == null || current >= items.length) return const [];
+    return [
+      for (final m in [items[current], for (final e in upNext()) e.item])
+        if (m.extras?['songId'] case final int id) id,
+    ];
+  }
+
   Future<void> _saveQueue() async {
     await db.writeValue(
       'last.queue',
