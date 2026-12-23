@@ -13,6 +13,7 @@ import '../library/library_providers.dart';
 import '../player/player_providers.dart';
 import 'data/jam_link.dart';
 import 'data/jam_engine.dart';
+import 'data/jam_start.dart';
 import 'session_providers.dart';
 import 'session_ui.dart';
 
@@ -86,6 +87,9 @@ class JamSession extends ChangeNotifier {
   /// Guest: the connection to the host.
   JamLink? link;
   JamEngine? sync;
+
+  /// Host: starts each new song on every phone together.
+  JamStart? start;
 
   final _subs = <StreamSubscription<dynamic>>[];
   bool _closed = false;
@@ -164,11 +168,20 @@ class JamController extends Notifier<JamSession?> {
       'createdAt': FieldValue.serverTimestamp(),
     });
 
+    // Songs guests sent last time: delete them, except one still in the
+    // queue (the song that was playing when that Jam ended).
     final dir = Directory('${(await getTemporaryDirectory()).path}/jam_queue');
     try {
-      if (await dir.exists()) await dir.delete(recursive: true);
+      await dir.create(recursive: true);
+      final keep = {
+        for (final p in ref.read(audioHandlerProvider).sentSongPaths())
+          p.replaceAll(RegExp(r'\.[^./]+$'), ''),
+      };
+      await for (final f in dir.list()) {
+        final base = f.path.replaceAll(RegExp(r'\.[^./]+$'), '');
+        if (f is File && !keep.contains(base)) await f.delete();
+      }
     } catch (_) {}
-    await dir.create(recursive: true);
 
     final jam = JamSession._(
       code: code,
@@ -178,6 +191,10 @@ class JamController extends Notifier<JamSession?> {
     );
     jam._set(JamStatus.connected); // the host is "in" right away
     jam._people = [(name: jam.hostName, photo: jam.hostPhoto, host: true)];
+    jam.start = JamStart(
+      ref.read(audioHandlerProvider),
+      onChange: jam._changed,
+    );
     state = jam;
 
     // Guests knock by writing jams/{code}/peers/{their uid}.
@@ -578,6 +595,7 @@ class JamController extends Notifier<JamSession?> {
       ),
       peerUid: guestUid,
       addedDir: queueDir,
+      starter: jam.start,
       onAdded: guestName == null
           ? null
           : (a) => _addToQueue(a, guestName, guestUid ?? ''),
@@ -610,7 +628,9 @@ class JamController extends Notifier<JamSession?> {
         );
       case 'end':
         if (!jam.isHost) {
-          debugPrint('Jam: the host said the Jam ended (removed: ${m['removed']})');
+          debugPrint(
+            'Jam: the host said the Jam ended (removed: ${m['removed']})',
+          );
           SessionUi.toast?.call(
             m['removed'] == true
                 ? 'You were removed from the Jam'
@@ -632,7 +652,11 @@ class JamController extends Notifier<JamSession?> {
     state = null;
     ref.read(jamControlsLockedProvider.notifier).set(null);
     await _closeAll(jam, endJam: true);
-    if (restore) {
+    if (jam != null && jam.isHost) {
+      // The host keeps their queue, minus the songs guests sent.
+      final n = await ref.read(audioHandlerProvider).removeSentSongs();
+      if (n > 0) debugPrint('Jam: removed $n song(s) guests sent');
+    } else if (restore) {
       await ref
           .read(audioHandlerProvider)
           .restoreOwnQueue(ref.read(songsByIdProvider));
@@ -655,6 +679,8 @@ class JamController extends Notifier<JamSession?> {
         await g.link.close(endSession: true);
       }
       jam._guests.clear();
+      jam.start?.dispose();
+      jam.start = null;
       if (endJam) {
         try {
           // Guests who never connected: clear their knock too.

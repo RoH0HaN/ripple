@@ -11,7 +11,17 @@ import '../library/song_options_sheet.dart';
 String _jamLine(JamSession jam) {
   final n = jam.people.length;
   final people = n == 1 ? 'Just you so far' : '$n people';
-  if (jam.isHost) return 'Your Jam · ${jam.code} · $people';
+  if (jam.isHost) {
+    final start = jam.start;
+    if (start != null && start.holding) {
+      // The new song waits for everyone, then starts on all phones at once.
+      final low = start.slowest;
+      return low == null || low <= 0
+          ? 'Waiting for everyone…'
+          : 'Waiting for everyone · ${(low * 100).round()} %';
+    }
+    return 'Your Jam · ${jam.code} · $people';
+  }
   return switch (jam.status) {
     JamStatus.connected when jam.reconnecting => 'Reconnecting…',
     _ when jam.rejoining => 'Reconnecting…',

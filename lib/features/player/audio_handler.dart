@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
@@ -9,6 +10,14 @@ import 'package:just_audio/just_audio.dart';
 import '../../core/database/app_database.dart';
 import '../library/data/song.dart';
 import '../library/data/artwork_source.dart';
+
+/// Offers something else when a song is tapped (see
+/// [RippleAudioHandler.interceptPlay]). true = handled, don't play.
+typedef PlayIntercept = bool Function(
+  List<Song> songs, {
+  required bool whole,
+  required bool shuffled,
+});
 
 /// The heart of playback. audio_service runs it in a foreground service,
 /// so music keeps playing with the screen off, and it powers the
@@ -60,12 +69,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Jam guest: tapping a song (or Play / Shuffle on a list) offers to add
   /// it to the Jam instead of playing it here, which would take this phone
   /// out of sync. [songs] are the songs to add, in order. true = handled.
-  bool Function(
-    List<Song> songs, {
-    required bool whole,
-    required bool shuffled,
-  })?
-  interceptPlay;
+  PlayIntercept? interceptPlay;
 
   /// [whole]: the list's Play button (all of it), not a tap on one song.
   Future<void> playSongs(
@@ -225,11 +229,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
       mediaItem.add(null);
       return;
     }
-    await _load(
-      songs,
-      own!.index.clamp(0, songs.length - 1),
-      own.position,
-    );
+    await _load(songs, own!.index.clamp(0, songs.length - 1), own.position);
   }
 
   // ---------------- Remembering ----------------
@@ -319,6 +319,40 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     await player.removeAudioSourceAt(index);
     await _saveQueue();
   }
+
+  /// Host, when a session ends: take the songs others SENT (temporary
+  /// files) out of Up Next and delete them. The song playing right now is
+  /// left alone, so nothing stops; it goes with the next session's clean-up.
+  /// Returns how many were removed.
+  Future<int> removeSentSongs() async {
+    final current = player.currentIndex;
+    final items = queue.value;
+    var removed = 0;
+    for (var i = items.length - 1; i >= 0; i--) {
+      final path = items[i].extras?['jamPath'];
+      if (path is! String || i == current) continue;
+      queue.add([...queue.value]..removeAt(i));
+      await player.removeAudioSourceAt(i);
+      removed++;
+      // The file and its cover (same name, .jpg).
+      for (final f in [
+        File(path),
+        File(path.replaceAll(RegExp(r'\.[^./]+$'), '.jpg')),
+      ]) {
+        try {
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+    }
+    if (removed > 0) await _saveQueue();
+    return removed;
+  }
+
+  /// Files of sent songs still in the queue (kept by clean-ups).
+  Set<String> sentSongPaths() => {
+    for (final item in queue.value)
+      if (item.extras?['jamPath'] is String) item.extras!['jamPath'] as String,
+  };
 
   Future<void> moveInQueue(int from, int to) async {
     if (from == to) return;
@@ -450,10 +484,10 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
       queue.add([item]);
       mediaItem.add(item);
       await player.setAudioSources(
-      [AudioSource.file(path)],
-      initialIndex: 0,
-      shuffleOrder: _order = _NextShuffleOrder(),
-    );
+        [AudioSource.file(path)],
+        initialIndex: 0,
+        shuffleOrder: _order = _NextShuffleOrder(),
+      );
       player.play(); // not awaited: completes only when playback stops
       return;
     }
@@ -509,15 +543,21 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   bool _forward(String action, [Duration? position]) =>
       remote?.call(action, position) ?? false;
 
+  /// Listen Together host: told when play or pause is pressed (in the app,
+  /// the notification, headphones, or by the partner's buttons).
+  void Function(bool play)? onPlayPause;
+
   @override
   Future<void> play() async {
     if (_forward('play')) return;
+    onPlayPause?.call(true);
     await player.play();
   }
 
   @override
   Future<void> pause() async {
     if (_forward('pause')) return;
+    onPlayPause?.call(false);
     await player.pause();
   }
 
@@ -547,9 +587,19 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> skipToQueueItem(int index) =>
       player.seek(Duration.zero, index: index);
 
+  /// Listen Together partner: the host's shuffle and repeat, shown on the
+  /// buttons instead of this phone's own (null = show your own).
+  ({bool shuffle, AudioServiceRepeatMode repeat})? _hostModes;
+  void setHostModes(({bool shuffle, AudioServiceRepeatMode repeat})? modes) {
+    if (modes == _hostModes) return;
+    _hostModes = modes;
+    _broadcastState();
+  }
+
   @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
     final on = shuffleMode != AudioServiceShuffleMode.none;
+    if (_forward(on ? 'shuffleOn' : 'shuffleOff')) return;
     // No player.shuffle() here: on Android it changes the order Next/Prev
     // use but not the one the player follows when a song ends, so the two
     // drifted apart. Each queue already gets its own random order when it's
@@ -558,13 +608,15 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) =>
-      player.setLoopMode(switch (repeatMode) {
-        AudioServiceRepeatMode.none => LoopMode.off,
-        AudioServiceRepeatMode.one => LoopMode.one,
-        AudioServiceRepeatMode.all ||
-        AudioServiceRepeatMode.group => LoopMode.all,
-      });
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    if (_forward('repeat_${repeatMode.name}')) return;
+    await player.setLoopMode(switch (repeatMode) {
+      AudioServiceRepeatMode.none => LoopMode.off,
+      AudioServiceRepeatMode.one => LoopMode.one,
+      AudioServiceRepeatMode.all ||
+      AudioServiceRepeatMode.group => LoopMode.all,
+    });
+  }
 
   @override
   Future<void> stop() async {
@@ -599,14 +651,16 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
         bufferedPosition: player.bufferedPosition,
         speed: player.speed,
         queueIndex: player.currentIndex,
-        shuffleMode: player.shuffleModeEnabled
+        shuffleMode: (_hostModes?.shuffle ?? player.shuffleModeEnabled)
             ? AudioServiceShuffleMode.all
             : AudioServiceShuffleMode.none,
-        repeatMode: switch (player.loopMode) {
-          LoopMode.off => AudioServiceRepeatMode.none,
-          LoopMode.one => AudioServiceRepeatMode.one,
-          LoopMode.all => AudioServiceRepeatMode.all,
-        },
+        repeatMode:
+            _hostModes?.repeat ??
+            switch (player.loopMode) {
+              LoopMode.off => AudioServiceRepeatMode.none,
+              LoopMode.one => AudioServiceRepeatMode.one,
+              LoopMode.all => AudioServiceRepeatMode.all,
+            },
       ),
     );
   }

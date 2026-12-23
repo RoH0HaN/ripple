@@ -25,7 +25,8 @@ Listen Together is optional. To use it you sign in with Google.
 - **Your Google account:** your name, email address, profile photo and a Google account ID are handled by Google Firebase Authentication.
 - **Linking:** when you link with someone, Firebase Firestore stores a record with both of your account IDs, names and photos and the date you linked. The 6-character invite code is stored for up to 10 minutes. Unlinking deletes the link record.
 - **Sessions:** while you listen together, the two phones exchange connection details through Firestore, including network addresses such as IP addresses. These are deleted when the session ends.
-- **The music itself:** your partner's phone is first told the song's title, artist and length. If they already have the same song in their own library, it plays their copy and the file is **not sent**. Otherwise the song, its cover and any lyrics file next to it are sent **directly to your partner's phone**, encrypted, and are not stored on any server of mine. On your partner's phone they are kept only in temporary files, which are cleared when the next song arrives or a new session starts.
+- **The music itself:** your partner's phone is first told the song's title, artist and length. If they already have the same song in their own library, it plays their copy and the file is **not sent**. Otherwise the song, its cover and any lyrics file next to it are sent **directly to your partner's phone**, encrypted, and are not stored on any server of mine. On your partner's phone they are kept only in temporary files, which are cleared when the next song arrives or a new session starts. To make songs change without a pause, the next song in the queue may be sent early, the same way.
+- **The shared queue:** the phone that started the session sends the list of upcoming songs (titles, artists, small covers, and who added each song) directly to the other phone, so you both see the same Up Next. Your partner can add songs to it: a song they add is sent directly to your phone (only if you don't already have it) and kept there as a temporary file, which is removed when the session ends (or, if it's playing at that moment, at your next session).
 - **Relay (long-distance mode):** if a direct connection is blocked and you have Premium, the encrypted connection is passed through Cloudflare's TURN relay. Cloudflare handles the encrypted traffic and your network address; it can't read the music.
 
 ## Information used for Jam
@@ -120,7 +121,7 @@ Listen Together and Jam require a Google account. You're responsible for what ha
 
 Ripple plays files that are already on your phone. You are responsible for having the right to play the music you use with Ripple.
 
-Listen Together sends a copy of the song you're playing to the one person you've linked with, so that you can listen at the same time. Jam does the same for up to 4 people, and lets them send songs to the host's phone. Use both only for private listening with people you know, and only with music you have the right to share. Don't use Ripple to distribute, sell or publish music, or to play music for the public.
+Listen Together sends a copy of the song you're playing to the one person you've linked with, so that you can listen at the same time, and lets them send songs to your phone for the shared queue. Jam does the same for up to 4 people. Use both only for private listening with people you know, and only with music you have the right to share. Don't use Ripple to distribute, sell or publish music, or to play music for the public.
 
 ## Premium and promo codes
 

@@ -15,7 +15,8 @@ typedef RemoteListening = ({
 
 RemoteListening? remoteListeningOf(JamSession? jam) {
   if (jam == null || jam.isHost) return null;
-  final live = jam.status == JamStatus.waiting ||
+  final live =
+      jam.status == JamStatus.waiting ||
       jam.status == JamStatus.connecting ||
       jam.status == JamStatus.connected;
   if (!live) return null;

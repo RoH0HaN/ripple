@@ -12,7 +12,11 @@ import 'session_providers.dart';
 import 'together_screen.dart';
 
 /// What a session looks like right now, in a few words and a colour.
-({String text, Color color}) _sessionLine(BuildContext context, TogetherSession s, String partner) {
+({String text, Color color}) _sessionLine(
+  BuildContext context,
+  TogetherSession s,
+  String partner,
+) {
   const amber = Color(0xFFFFC46B);
   final c = context.colors;
   final transfer = s.sync.transfer.value;
@@ -22,14 +26,28 @@ import 'together_screen.dart';
     case LinkStatus.connecting:
       return (text: 'Connecting…', color: amber);
     case LinkStatus.failed:
-      return (text: 'Couldn\'t connect · tap to retry', color: dangerText(context));
+      return (
+        text: 'Couldn\'t connect · tap to retry',
+        color: dangerText(context),
+      );
     case LinkStatus.idle:
       return (text: 'Not connected', color: c.textSecondary);
     case LinkStatus.connected:
+      if (s.link.isHost && s.sync.holding.value) {
+        // The new song waits for them, then starts on both phones at once.
+        return (
+          text: transfer == null
+              ? 'Waiting for $partner…'
+              : 'Waiting for $partner · ${(transfer * 100).round()} %',
+          color: amber,
+        );
+      }
       if (transfer != null) {
         final pct = (transfer * 100).round();
         return (
-          text: s.link.isHost ? 'Sending the song · $pct %' : 'Getting the song · $pct %',
+          text: s.link.isHost
+              ? 'Sending the song · $pct %'
+              : 'Getting the song · $pct %',
           color: amber,
         );
       }
@@ -56,7 +74,11 @@ class TogetherPill extends ConsumerWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () => Navigator.of(context).push(TogetherScreen.route()),
         child: AnimatedBuilder(
-          animation: Listenable.merge([session.link.status, session.sync.transfer]),
+          animation: Listenable.merge([
+            session.link.status,
+            session.sync.transfer,
+            session.sync.holding,
+          ]),
           builder: (context, _) {
             final line = _sessionLine(context, session, first);
             return AnimatedContainer(
@@ -71,7 +93,11 @@ class TogetherPill extends ConsumerWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Avatar(name: partner?.name ?? '?', photo: partner?.photo, size: 34),
+                  Avatar(
+                    name: partner?.name ?? '?',
+                    photo: partner?.photo,
+                    size: 34,
+                  ),
                   const SizedBox(width: 9),
                   Flexible(
                     child: Column(
@@ -82,7 +108,10 @@ class TogetherPill extends ConsumerWidget {
                           'Listening with $first',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         Row(
                           mainAxisSize: MainAxisSize.min,
@@ -94,7 +123,10 @@ class TogetherPill extends ConsumerWidget {
                                 line.text,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 11, color: c.textPrimary.withValues(alpha: 0.75)),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: c.textPrimary.withValues(alpha: 0.75),
+                                ),
                               ),
                             ),
                           ],
@@ -121,7 +153,8 @@ class _PulseDot extends StatefulWidget {
   State<_PulseDot> createState() => _PulseDotState();
 }
 
-class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixin {
+class _PulseDotState extends State<_PulseDot>
+    with SingleTickerProviderStateMixin {
   late final _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1400),
@@ -179,7 +212,11 @@ class PartnerBadge extends ConsumerWidget {
               shape: BoxShape.circle,
               border: Border.all(color: pageBackground(context), width: 1.5),
             ),
-            child: Avatar(name: partner?.name ?? '?', photo: partner?.photo, size: size),
+            child: Avatar(
+              name: partner?.name ?? '?',
+              photo: partner?.photo,
+              size: size,
+            ),
           ),
         );
       },

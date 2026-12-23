@@ -6,9 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/default_cover.dart';
 import '../../core/widgets/ripple_icons.dart';
-import 'data/jam_engine.dart';
+import 'data/peer_link.dart' show LinkStatus;
+import 'data/shared_queue.dart';
 import 'jam_providers.dart';
 import 'remote_listening.dart';
+import 'session_providers.dart';
 
 /// Follows the Jam / session as it connects (or ends) and shows the
 /// host's queue for it.
@@ -28,6 +30,40 @@ class RemoteQueueView extends StatelessWidget {
   );
 }
 
+/// Listen Together, on the partner's phone: the host's queue, live.
+class TogetherQueueView extends StatelessWidget {
+  const TogetherQueueView({
+    super.key,
+    required this.session,
+    required this.partnerFirst,
+  });
+  final TogetherSession session;
+  final String partnerFirst;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session.link.status,
+    builder: (context, _) => SharedQueueView(
+      key: ObjectKey(session.sync),
+      remote: (
+        sync: session.sync,
+        host: partnerFirst,
+        jam: false,
+        connected: session.link.status.value == LinkStatus.connected,
+      ),
+    ),
+  );
+}
+
+/// Who you're listening along with, for [SharedQueueView]. (A Jam guest's
+/// [RemoteListening] fits this too.)
+typedef QueueAlong = ({
+  SharedQueueSource? sync,
+  String host, // their first name
+  bool jam,
+  bool connected,
+});
+
 /// Up Next while you listen along: the HOST's queue, live.
 ///
 /// - Listen Together partner, with "can control" on: reorder, remove, tap
@@ -38,7 +74,7 @@ class RemoteQueueView extends StatelessWidget {
 /// queue shows the result.
 class SharedQueueView extends StatefulWidget {
   const SharedQueueView({super.key, required this.remote});
-  final RemoteListening remote;
+  final QueueAlong remote;
 
   @override
   State<SharedQueueView> createState() => _SharedQueueViewState();
@@ -48,6 +84,7 @@ class _SharedQueueViewState extends State<SharedQueueView> {
   // After a drag or a swipe we show the change right away, until the
   // host's next copy of the queue arrives.
   List<SharedQueueEntry>? _optimistic;
+  final _removed = <String>{}; // asked to remove, until the next copy
   SharedQueue? _seen;
 
   @override
@@ -68,6 +105,7 @@ class _SharedQueueViewState extends State<SharedQueueView> {
         if (queue != _seen) {
           _seen = queue;
           _optimistic = null; // the host's copy is the truth
+          _removed.clear();
         }
         if (queue == null) {
           return _note(
@@ -161,7 +199,7 @@ class _SharedQueueViewState extends State<SharedQueueView> {
                           canDrag: canReorder,
                           mine:
                               e.addedByUid != null &&
-                              e.addedByUid == sync.link.myUid,
+                              e.addedByUid == sync.myUid,
                           onTap: canEdit
                               ? () {
                                   HapticFeedback.lightImpact();
@@ -170,6 +208,10 @@ class _SharedQueueViewState extends State<SharedQueueView> {
                               : null,
                           onRemove: sync.canRemove(e)
                               ? () {
+                                  // One swipe can report twice: ask once.
+                                  final id = '${e.index}-${e.key}';
+                                  if (_removed.contains(id)) return;
+                                  _removed.add(id);
                                   setState(
                                     () => _optimistic = [...items]..removeAt(i),
                                   );

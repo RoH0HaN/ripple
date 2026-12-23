@@ -18,6 +18,8 @@ import 'glow_providers.dart';
 import 'sleep_timer.dart';
 import 'player_providers.dart';
 import '../together/jam_providers.dart';
+import '../together/pairing_providers.dart';
+import '../together/session_providers.dart';
 import '../together/remote_listening.dart';
 import '../together/shared_queue_view.dart';
 
@@ -104,7 +106,18 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
     // host's queue instead. (The lock flag also changes with Jam status.)
     ref.watch(jamControlsLockedProvider);
     final jamNow = ref.watch(jamProvider);
-    final remote = remoteListeningOf(jamNow);
+    final jamAlong = remoteListeningOf(jamNow);
+    // Listen Together, as the partner: the host's queue, read only.
+    final together = ref.watch(togetherProvider);
+    final partnerSession =
+        jamAlong == null && together != null && !together.link.isHost
+        ? together
+        : null;
+    final partnerFirst =
+        (ref.watch(pairingProvider).value?.partner.name ?? 'Your partner')
+            .split(' ')
+            .first;
+    final remote = jamAlong != null || partnerSession != null;
 
     return Scaffold(
       body: GlowBackground(
@@ -141,7 +154,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                       ),
                     ),
                     // ••• : Save as playlist, Clear Up Next.
-                    if (remote != null)
+                    if (remote)
                       const SizedBox(width: 44)
                     else
                       GlassTapButton(
@@ -227,9 +240,14 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                   ),
                 const SizedBox(height: 20),
                 // Listening along: the host's queue, live, instead of yours.
-                if (remote != null)
+                if (jamAlong != null)
+                  Expanded(child: RemoteQueueView(jam: jamNow))
+                else if (partnerSession != null)
                   Expanded(
-                    child: RemoteQueueView(jam: jamNow),
+                    child: TogetherQueueView(
+                      session: partnerSession,
+                      partnerFirst: partnerFirst,
+                    ),
                   )
                 else ...[
                   Row(

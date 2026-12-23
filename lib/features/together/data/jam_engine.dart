@@ -4,52 +4,17 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart' show LoopMode;
 import 'package:path_provider/path_provider.dart';
 
 import '../../library/data/artwork_source.dart';
 import '../../library/data/song.dart';
 import '../../player/audio_handler.dart';
 import 'jam_link.dart';
+import 'jam_start.dart';
+import 'shared_queue.dart';
 
-/// A song a partner or Jam guest sent to the host's queue. Either a song the
-/// host already has ([local]), or a file that was sent over ([path]).
-typedef SongAdded = ({
-  Song? local,
-  String? path,
-  String title,
-  String artist,
-  Duration duration,
-  Uri? artUri,
-});
-
-/// One song in the host's Up Next, as the partner / guest sees it.
-class SharedQueueEntry {
-  const SharedQueueEntry({
-    required this.index,
-    required this.key,
-    required this.title,
-    required this.artist,
-    required this.durationMs,
-    this.addedBy,
-    this.addedByUid,
-  });
-
-  /// Position in the host's queue (sent back with commands, with [key]).
-  final int index;
-  final String key;
-  final String title;
-  final String artist;
-  final int durationMs;
-  final String? addedBy;
-  final String? addedByUid;
-}
-
-/// The host's Up Next, as last sent.
-class SharedQueue {
-  const SharedQueue({required this.items, required this.shuffle});
-  final List<SharedQueueEntry> items;
-  final bool shuffle;
-}
+export 'shared_queue.dart';
 
 /// Jam, the music part (one engine per guest on the host). A copy of
 /// Listen Together's engine with Jam's extras; kept apart on purpose.
@@ -70,7 +35,7 @@ class SharedQueue {
 /// a seek.
 ///
 /// In a Jam, the host has one engine (and one connection) per guest.
-class JamEngine {
+class JamEngine implements SharedQueueSource {
   JamEngine({
     required this.link,
     required this.handler,
@@ -81,7 +46,21 @@ class JamEngine {
     this.onOther,
     this.onAdded,
     this.addedDir,
+    this.starter,
   }) : partnerCanControl = ValueNotifier<bool>(!jam);
+
+  /// Jam host: starts each new song on every phone together (shared by all
+  /// the guests' engines).
+  final JamStart? starter;
+
+  /// Log line with the time, so the phones' logs can be lined up.
+  static void _log(String text) {
+    final t = DateTime.now().toIso8601String().substring(11, 23);
+    debugPrint('Jam $t: $text');
+  }
+
+  static String _mb(Object? bytes) =>
+      '${(((bytes as num?) ?? 0) / 1048576).toStringAsFixed(1)} MB';
 
   final JamLink link;
   final RippleAudioHandler handler;
@@ -145,12 +124,15 @@ class JamEngine {
 
   /// Host: whether the partner may control playback and the queue.
   /// Partner: what the host has allowed. (Jam: never.)
+  @override
   final ValueNotifier<bool> partnerCanControl;
 
   /// Partner: the host's Up Next (null until it arrives).
+  @override
   final remoteQueue = ValueNotifier<SharedQueue?>(null);
 
   /// Partner: small covers for [remoteQueue], by song key.
+  @override
   final remoteArt = <String, Uint8List>{};
 
   static const _chunk = 32 * 1024;
@@ -176,15 +158,24 @@ class JamEngine {
       // Her buttons (app, notification, headphones) go to the host.
       handler.remote = _forwardToHost;
       _watchdog = Timer.periodic(const Duration(seconds: 5), (_) => _watch());
+      // Your own Loop would replay the shared song at its end: off while
+      // in the Jam (put back when you leave).
+      _ownLoop = handler.player.loopMode;
+      await handler.player.setLoopMode(LoopMode.off);
     }
   }
+
+  LoopMode? _ownLoop; // guest: your Loop setting, put back on leaving
 
   void _onStatus() {
     if (link.status.value != LinkStatus.connected) return;
     if (link.isHost) {
       // Connected after a song was already playing: send that one now.
       link.sendJson({'t': 'control', 'on': partnerCanControl.value});
-      if (_sentKey == null) _hostSongChanged(handler.mediaItem.value);
+      // (They join where everyone is: nothing is held for this one.)
+      if (_sentKey == null) {
+        _hostSongChanged(handler.mediaItem.value, initial: true);
+      }
     } else {
       _sayHello();
     }
@@ -254,6 +245,7 @@ class JamEngine {
     String path,
     bool Function() keepGoing, {
     ValueNotifier<double?>? progress,
+    void Function(double sent)? onProgress,
     int maxQueued = 256 * 1024,
   }) async {
     final file = File(path);
@@ -270,6 +262,7 @@ class JamEngine {
         }
         sent += bytes.length;
         if (progress != null) progress.value = sent / size;
+        if (size > 0) onProgress?.call(sent / size);
       }
       return true;
     } finally {
@@ -366,18 +359,41 @@ class JamEngine {
     return null;
   }
 
-  Future<void> _hostSongChanged(MediaItem? item) async {
+  /// [initial]: the song already playing when this guest connected.
+  Future<void> _hostSongChanged(MediaItem? item, {bool initial = false}) async {
     if (item == null || !link.isOpen || _disposed) return;
     final key = keyOf(item);
     if (key == null || key == _sentKey) return;
 
-    debugPrint('Jam ${DateTime.now().toIso8601String().substring(11, 23)}: '
-        'host now playing "${item.title}"');
+    _log('host now playing "${item.title}"');
     _sentKey = key;
     _partnerReady = false;
     sharedTitle.value = null;
-    final gen = ++_sendGen; // also stops a song being sent early
+    final gen = ++_sendGen;
+    // An older song still waiting for this guest's "have / need" answer:
+    // stop waiting now, so this song isn't held up behind it.
+    final old = _answer;
+    if (old != null && !old.isCompleted) old.complete(false);
+    if (key == _preKey) {
+      // This very song was sent early (or is on its way): let that finish;
+      // they play that copy as soon as it's complete.
+      _reuseKey = key;
+      _log('"${item.title}" was sent early: using that');
+    } else {
+      // A different song on its way early: stop it; this one goes first.
+      _reuseKey = null;
+      _preGen++;
+      final pre = _preAnswer;
+      if (pre != null && !pre.isCompleted) pre.complete(false);
+    }
     _preKey = null;
+    if (!initial) {
+      // Everyone starts it together: wait for this guest too.
+      starter?.waitFor(this, key, () => transfer.value ?? 0);
+      // Tell them at once, so their old song stops now: the song itself
+      // may wait its turn behind a file on its way.
+      link.sendJson({'t': 'wait', 'key': key});
+    }
 
     await _exclusive(() async {
       if (gen != _sendGen || _disposed) return;
@@ -399,6 +415,8 @@ class JamEngine {
         return; // they play their own copy and say "ready"
       }
       transfer.value = 0;
+      _log('sending "${meta['title']}" (${_mb(meta['size'])})');
+      final clock = Stopwatch()..start();
       // A newer partner reports what really arrived ("got"); with an
       // older one, show what's been handed to the connection.
       final done = await _sendPieces(
@@ -408,6 +426,7 @@ class JamEngine {
       );
       if (!done || gen != _sendGen) return;
       link.sendJson({'t': 'eof', 'key': key}, files: true);
+      _log('sent "${meta['title']}" in ${clock.elapsed.inSeconds} s');
     });
   }
 
@@ -434,8 +453,9 @@ class JamEngine {
     if (_disposed || !link.isOpen || !_partnerReady || _sentKey == null) {
       return;
     }
-    if (keyOf(handler.mediaItem.value) != _sentKey)
+    if (keyOf(handler.mediaItem.value) != _sentKey) {
       return; // still sending the next song
+    }
     final p = handler.player;
     link.sendJson({
       't': 'state',
@@ -450,6 +470,8 @@ class JamEngine {
 
   String? _preKey; // the next song, being sent (or sent) early
   Completer<bool>? _preAnswer;
+  int _preGen = 0; // a song change to a DIFFERENT song stops an early send
+  String? _reuseKey; // became the song now while being sent early
 
   /// Once the current song is on the partner's phone, send the next one.
   void _maybeSendNext() {
@@ -462,11 +484,12 @@ class JamEngine {
       return;
     }
     _preKey = key; // a send of an older "next" sees this and stops
-    final gen = _sendGen;
+    final pg = _preGen;
 
     unawaited(
       _exclusive(() async {
-        bool current() => gen == _sendGen && _preKey == key && !_disposed;
+        bool current() =>
+            pg == _preGen && (_preKey == key || _reuseKey == key) && !_disposed;
         if (!current()) return;
         final meta = await _describe(next, key);
         if (meta == null || !current()) return;
@@ -479,9 +502,30 @@ class JamEngine {
           const Duration(seconds: 5),
           onTimeout: () => true,
         );
-        if (has || !current()) return;
+        if (has) {
+          _log('guest has the next song "${meta['title']}" already');
+          return;
+        }
+        if (!current()) return;
+        _log(
+          'sending the next song "${meta['title']}" early (${_mb(meta['size'])})',
+        );
+        final clock = Stopwatch()..start();
         // A small backlog: the next song yields to play / pause / sync.
-        final done = await _sendPieces(path, current, maxQueued: 128 * 1024);
+        final done = await _sendPieces(
+          path,
+          current,
+          maxQueued: 128 * 1024,
+          // Became the song now on its way: show how far it is.
+          onProgress: (p) {
+            if (_reuseKey == key) transfer.value = p;
+          },
+        );
+        _log(
+          done && current()
+              ? 'sent the next song "${meta['title']}" early in ${clock.elapsed.inSeconds} s'
+              : 'stopped sending "${meta['title']}" early (the next song changed)',
+        );
         // Stopped half way (the song changed, or a different song is next
         // now): tell them to throw the half file away. Still inside the
         // lock, so it arrives before any other file's pieces.
@@ -677,9 +721,12 @@ class JamEngine {
   String? _loadedKey;
   String? _loadedPath;
   DateTime _lastFix = DateTime(0);
+  DateTime _lastSyncLog = DateTime(0);
+  Stopwatch? _rxClock; // guest: how long the current song took
 
   // The next song, arriving early.
   IOSink? _preSink;
+  Future<void>? _preWritten; // the early copy, finished writing
   String? _preRxKey;
   String? _preRxPath;
   Map<String, dynamic>? _preRxMeta;
@@ -719,6 +766,7 @@ class JamEngine {
           _partnerReady = true;
           transfer.value = null;
           sharedTitle.value = handler.mediaItem.value?.title;
+          starter?.ready(this, '${m['key']}'); // maybe everyone starts now
           _sendState();
           _maybeSendNext();
         }
@@ -750,6 +798,8 @@ class JamEngine {
         }
       case 'qcmd':
         if (link.isHost) _runQueueCommand(m);
+      case 'wait':
+        if (!link.isHost) _onWait('${m['key']}');
       case 'control':
         if (!link.isHost && !jam) {
           partnerCanControl.value = m['on'] == true;
@@ -790,10 +840,20 @@ class JamEngine {
 
   /// A new song is coming. Must be synchronous: its first pieces arrive
   /// right behind this message.
+  /// Guest: the host moved to another song (it follows in a moment): stop
+  /// the old one now, rather than play on or sit at its end.
+  void _onWait(String key) {
+    if (key != _loadedKey && handler.player.playing) {
+      unawaited(handler.player.pause()); // the player itself: not a button
+      unawaited(_setSpeed(1.0));
+    }
+  }
+
   void _rxStart(Map<String, dynamic> m) {
     _sink?.close();
     _sink = null;
     final key = '${m['key']}';
+    _onWait(key);
     final ext = '${m['ext'] ?? 'audio'}';
     _rxKey = key;
     _rxMeta = m;
@@ -806,6 +866,7 @@ class JamEngine {
     );
     if (mine != null && File(mine.path).existsSync()) {
       link.sendJson({'t': 'have', 'key': key});
+      _log('host plays "${m['title']}": playing my own copy');
       unawaited(_playFile(key, mine.path, m, mine.duration));
       return; // (an older host may still send pieces: they're ignored)
     }
@@ -814,10 +875,17 @@ class JamEngine {
     if (early != null && early.key == key && File(early.path).existsSync()) {
       _preReady = null;
       link.sendJson({'t': 'have', 'key': key});
-      unawaited(_playFile(key, early.path, early.meta, null));
+      _log('host plays "${m['title']}": already here (sent early)');
+      final written = _preWritten;
+      unawaited(() async {
+        await written;
+        await _playFile(key, early.path, early.meta, null);
+      }());
       return;
     }
     if (m['v'] == 2) link.sendJson({'t': 'need', 'key': key});
+    _log('host plays "${m['title']}": getting it (${_mb(m['size'])})');
+    _rxClock = Stopwatch()..start();
 
     _rxSize = (m['size'] as num?)?.toInt() ?? 0;
     _rxGot = 0;
@@ -861,6 +929,7 @@ class JamEngine {
     final meta = _rxMeta;
     _sink = null;
     if (sink == null || path == null || meta == null) return;
+    _log('got "${meta['title']}" in ${_rxClock?.elapsed.inSeconds ?? 0} s');
     try {
       await sink.flush();
       await sink.close();
@@ -945,16 +1014,22 @@ class JamEngine {
         key != _preRxKey) {
       return;
     }
+    // Ready right away (the host may start it this very moment); the file
+    // is finished writing before it's played.
+    final old = _preReady;
+    _preReady = (key: key, path: path, meta: meta);
+    _preRxPath = null;
+    _preWritten = () async {
+      try {
+        await sink.flush();
+        await sink.close();
+      } catch (_) {}
+    }();
+    _log('next song "${meta['title']}" is ready early');
     try {
-      await sink.flush();
-      await sink.close();
-      final old = _preReady;
-      _preReady = (key: key, path: path, meta: meta);
-      _preRxPath = null;
       if (old != null && old.path != path && old.path != _loadedPath) {
         await File(old.path).delete().catchError((_) => File(old.path));
       }
-      debugPrint('Jam: next song "${meta['title']}" is ready early');
     } catch (_) {}
   }
 
@@ -1029,9 +1104,21 @@ class JamEngine {
     final gap = sorted[sorted.length ~/ 2];
     gapMs.value = gap;
     link.sendJson({'t': 'gap', 'ms': gap});
+    if (DateTime.now().difference(_lastSyncLog) > const Duration(seconds: 15)) {
+      _lastSyncLog = DateTime.now();
+      _log(
+        'sync: ${gap.abs()} ms ${gap >= 0 ? 'ahead of' : 'behind'} the host '
+        '(round trip ${link.rttMs.value ?? '?'} ms, clock offset ${link.clockOffsetMs} ms)',
+      );
+    }
 
     if (gap.abs() > 800) {
       // Way off (her phone was busy, a hiccup…): jump once.
+      _log(
+        gap.abs() > 5000
+            ? 'sync: the host jumped ${(gap.abs() / 1000).round()} s (a seek or a new song), following'
+            : 'sync: ${gap.abs()} ms ${gap > 0 ? 'ahead' : 'behind'}, jumping to catch up',
+      );
       _lastFix = DateTime.now();
       _gaps.clear();
       await _setSpeed(1.0);
@@ -1068,7 +1155,9 @@ class JamEngine {
     }
     // Redraw the list with the new cover.
     final q = remoteQueue.value;
-    if (q != null) remoteQueue.value = SharedQueue(items: q.items, shuffle: q.shuffle);
+    if (q != null) {
+      remoteQueue.value = SharedQueue(items: q.items, shuffle: q.shuffle);
+    }
   }
 
   void _onQueue(Map<String, dynamic> m) {
@@ -1106,17 +1195,23 @@ class JamEngine {
   }
 
   /// Partner / guest: may change the whole queue (reorder, jump, remove)?
+  @override
+  String get myUid => link.myUid;
+
+  @override
   bool get canEditQueue => !link.isHost && !jam && partnerCanControl.value;
 
   /// Partner / guest: may add songs to the host's queue?
   bool get canAddToQueue => !link.isHost && (jam || partnerCanControl.value);
 
   /// Partner / guest: may remove this song? (Jam guests: their own.)
+  @override
   bool canRemove(SharedQueueEntry e) =>
       canEditQueue ||
       (jam && e.addedByUid != null && e.addedByUid == link.myUid);
 
   /// Partner / guest: ask the host to change its queue.
+  @override
   void sendQueueCommand(String action, SharedQueueEntry e, {int? to}) {
     link.sendJson({
       't': 'qcmd',
@@ -1287,6 +1382,13 @@ class JamEngine {
 
   Future<void> dispose() async {
     _disposed = true;
+    starter?.gone(this); // don't hold a song for someone who left
+    final ownLoop = _ownLoop;
+    if (ownLoop != null) {
+      try {
+        await handler.player.setLoopMode(ownLoop);
+      } catch (_) {}
+    }
     if (handler.remote == _forwardToHost) handler.remote = null;
     try {
       if (!link.isHost) await handler.player.setSpeed(1.0);

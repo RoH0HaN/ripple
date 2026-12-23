@@ -71,8 +71,7 @@ class JamLink {
   /// phones agree on "now" to within a few milliseconds.
   int get clockOffsetMs => _clockOffset;
   int _clockOffset = 0;
-  int _bestRtt = 1 << 30;
-  int _samples = 0;
+  final _recent = <(int rtt, int offset)>[]; // the last 5 minutes
 
   /// Messages for the sync engine (everything except ping / pong).
   void Function(Map<String, dynamic> message)? onJson;
@@ -448,14 +447,19 @@ class JamLink {
     }
   }
 
-  /// Keep the offset from the fastest round trips: the faster the trip,
-  /// the less it was delayed one way more than the other.
+  /// The offset from the fastest round trip of the last 5 minutes (one a
+  /// second): the faster the trip, the less one direction was held up more
+  /// than the other. Songs being sent, or a slow network for a while, can't
+  /// pull the clock off; phone clocks drift far too little to matter in
+  /// 5 minutes. (The same as Listen Together's.)
   void _updateOffset(int rtt, int offset) {
-    _samples++;
-    if (rtt <= _bestRtt + 5 || _samples % 20 == 0) {
-      _bestRtt = rtt < _bestRtt ? rtt : _bestRtt;
-      _clockOffset = _samples == 1 ? offset : (_clockOffset * 3 + offset) ~/ 4;
+    _recent.add((rtt, offset));
+    if (_recent.length > 300) _recent.removeAt(0);
+    var best = _recent.first;
+    for (final r in _recent) {
+      if (r.$1 < best.$1) best = r;
     }
+    _clockOffset = best.$2;
   }
 
   static int _now() => DateTime.now().millisecondsSinceEpoch;
@@ -486,7 +490,9 @@ class JamLink {
     if (!_open(dc)) return;
     final text = jsonEncode(message);
     if (text.length > 60000 && utf8.encode(text).length > _maxMessageBytes) {
-      _log('not sending a too-big "${message['t']}" message (${text.length} chars)');
+      _log(
+        'not sending a too-big "${message['t']}" message (${text.length} chars)',
+      );
       return;
     }
     dc!.send(RTCDataChannelMessage(text));

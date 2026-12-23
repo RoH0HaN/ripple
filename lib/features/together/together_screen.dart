@@ -845,6 +845,7 @@ class _SessionCardState extends ConsumerState<_SessionCard> {
           link.status,
           link.rttMs,
           sync.transfer,
+          sync.holding,
           sync.gapMs,
           sync.sharedTitle,
           sync.partnerCanControl,
@@ -855,7 +856,11 @@ class _SessionCardState extends ConsumerState<_SessionCard> {
           final gap = sync.gapMs.value;
           final shared = sync.sharedTitle.value;
           // What the "connected" line says, from most to least important.
-          final connectedLine = progress != null
+          final connectedLine = link.isHost && sync.holding.value
+              ? (progress == null
+                    ? 'Waiting for $name, then you both start'
+                    : 'Waiting for $name · ${(progress * 100).round()}% sent')
+              : progress != null
               ? (link.isHost
                     ? 'Sending the song to $name · ${(progress * 100).round()}%'
                     : 'Getting the song · ${(progress * 100).round()}%')

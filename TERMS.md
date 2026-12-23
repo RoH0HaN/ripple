@@ -16,7 +16,7 @@ Listen Together and Jam require a Google account. You're responsible for what ha
 
 Ripple plays files that are already on your phone. You are responsible for having the right to play the music you use with Ripple.
 
-Listen Together sends a copy of the song you're playing to the one person you've linked with, so that you can listen at the same time. Jam does the same for up to 4 people, and lets them send songs to the host's phone. Use both only for private listening with people you know, and only with music you have the right to share. Don't use Ripple to distribute, sell or publish music, or to play music for the public.
+Listen Together sends a copy of the song you're playing to the one person you've linked with, so that you can listen at the same time, and lets them send songs to your phone for the shared queue. Jam does the same for up to 4 people. Use both only for private listening with people you know, and only with music you have the right to share. Don't use Ripple to distribute, sell or publish music, or to play music for the public.
 
 ## Premium and promo codes
 

@@ -15,7 +15,9 @@ import 'data/collections.dart';
 import 'data/song.dart';
 import 'library_providers.dart';
 import '../together/jam_providers.dart';
+import '../together/pairing_providers.dart';
 import '../together/remote_listening.dart';
+import '../together/session_providers.dart';
 
 /// One row in an action sheet.
 typedef SheetAction = ({
@@ -152,6 +154,17 @@ Future<void> showSongOptions(
   // In someone else's Jam: songs go to the host's queue, never to yours.
   final remote = remoteListeningOf(ref.read(jamProvider));
   final remoteSync = remote?.sync;
+  // Listen Together partner: songs go to the host's Up Next (once the
+  // host's Ripple can take them).
+  final together = ref.read(togetherProvider);
+  final partnerSync = together != null && !together.link.isHost
+      ? together.sync
+      : null;
+  final addToPartner = remote == null && (partnerSync?.canAdd ?? false);
+  final hostFirst =
+      (ref.read(pairingProvider).value?.partner.name ?? 'your partner')
+          .split(' ')
+          .first;
 
   return showActionSheet(
     context,
@@ -162,26 +175,34 @@ Future<void> showSongOptions(
         from, // the ••• button grows the sheet; a long-pressed row slides it up
     actions: [
       if (remote != null)
-        sheetAction(
-          RippleIcons.jam,
-          'Add to Jam',
-          () async {
-            if (!remote.connected || remoteSync == null) {
-              showToast(context, 'Still connecting to ${remote.host}…');
-              return;
-            }
-            showToast(
-              context,
-              'Sending "${song.title}" to ${remote.host}…',
-              icon: RippleIcons.jam,
-            );
-            final ok = await remoteSync.addToHostQueue(song);
-            if (!ok && context.mounted) {
-              showToast(context, 'Couldn\'t add it. Are you still connected?');
-            }
-          },
-        ),
-      if (remote == null) ...[
+        sheetAction(RippleIcons.jam, 'Add to Jam', () async {
+          if (!remote.connected || remoteSync == null) {
+            showToast(context, 'Still connecting to ${remote.host}…');
+            return;
+          }
+          showToast(
+            context,
+            'Sending "${song.title}" to ${remote.host}…',
+            icon: RippleIcons.jam,
+          );
+          final ok = await remoteSync.addToHostQueue(song);
+          if (!ok && context.mounted) {
+            showToast(context, 'Couldn\'t add it. Are you still connected?');
+          }
+        }),
+      if (addToPartner)
+        sheetAction(RippleIcons.upNext, 'Add to Up Next', () async {
+          showToast(
+            context,
+            'Sending "${song.title}" to $hostFirst…',
+            icon: RippleIcons.upNext,
+          );
+          final ok = await partnerSync!.addToHostQueue(song);
+          if (!ok && context.mounted) {
+            showToast(context, 'Couldn\'t add it. Are you still connected?');
+          }
+        }),
+      if (remote == null && !addToPartner) ...[
         sheetAction(RippleIcons.upNext, 'Play next', () {
           handler.playNext(song);
           showToast(context, 'Playing next', icon: RippleIcons.upNext);
