@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective date:** 22 December 2026
+**Effective date:** 24 December 2026
 
 Ripple is a music player for Android made by Rohan Debnath ("I", "me"). This policy explains what information Ripple uses, where it goes, and the choices you have. If you have a question, email **rohan251@outlook.com**.
 

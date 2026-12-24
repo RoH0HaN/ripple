@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Effective date:** 21 December 2026
+**Effective date:** 24 December 2026
 
 These terms apply to the Ripple app made by Rohan Debnath ("I", "me"). By installing or using Ripple you agree to them. If you don't agree, please don't use Ripple.
 
