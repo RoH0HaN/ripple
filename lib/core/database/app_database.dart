@@ -182,6 +182,22 @@ class AppDatabase extends _$AppDatabase {
   Future<int> createPlaylist(String name) => into(playlists)
       .insert(PlaylistsCompanion.insert(name: name, createdAt: DateTime.now()));
 
+  /// A new playlist with songs in it, all or nothing.
+  Future<int> createPlaylistWith(String name, List<int> songIds) =>
+      transaction(() async {
+        final id = await createPlaylist(name);
+        for (final (i, songId) in songIds.indexed) {
+          await into(playlistEntries).insert(
+            PlaylistEntriesCompanion.insert(
+              playlistId: id,
+              songId: songId,
+              position: i,
+            ),
+          );
+        }
+        return id;
+      });
+
   Future<void> renamePlaylist(int id, String name) =>
       (update(playlists)..where((p) => p.id.equals(id))).write(
         PlaylistsCompanion(name: Value(name)),

@@ -59,18 +59,14 @@ class ArtworkImage extends ConsumerWidget {
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // 1. Default cover, always underneath
-            fallback,
-
-            // 2. Real cover on top, fades in when ready
-            if (bytes != null)
-              Image.memory(
+      // The default cover is always drawn; the real one goes on top of it.
+      child: DefaultCover(
+        seed: seed,
+        size: size,
+        radius: radius,
+        child: bytes == null
+            ? null
+            : Image.memory(
                 bytes,
                 width: size,
                 height: size,
@@ -85,8 +81,6 @@ class ArtworkImage extends ConsumerWidget {
                     ? child
                     : const SizedBox.shrink(),
               ),
-          ],
-        ),
       ),
     );
   }

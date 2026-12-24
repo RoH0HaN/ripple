@@ -7,6 +7,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
 import '../player/equalizer.dart';
 import '../player/equalizer_screen.dart';
 import '../../core/theme/ripple_colors.dart';
+import '../../core/update/update_screen.dart';
 import '../../core/update/updater.dart';
 import '../legal/legal_screen.dart';
 import '../premium/premium_api.dart';
@@ -14,12 +15,15 @@ import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/pop_in.dart';
 import '../../core/widgets/ripple_icons.dart';
+import '../../core/widgets/ripple_logo.dart';
+import '../../core/widgets/ripple_waves.dart';
 import '../../core/widgets/surfaces.dart';
 import '../auth/account_card.dart';
 import '../auth/auth_providers.dart';
 import '../home/home_shell.dart';
 import '../library/library_providers.dart';
 import '../together/session_providers.dart';
+import '../welcome/welcome_screen.dart';
 import 'app_settings.dart';
 import 'settings_provider.dart';
 
@@ -150,7 +154,42 @@ class SettingsScreen extends ConsumerWidget {
         // ---------- About ----------
         const SectionLabel('About'),
         const PopIn(index: 6, child: _AboutGroup()),
+        const _Signature(),
       ],
+    );
+  }
+}
+
+/// The end of Settings: the logo, rippling, with the version.
+class _Signature extends ConsumerWidget {
+  const _Signature();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final version = ref.watch(appVersionProvider).value;
+    return Padding(
+      padding: const EdgeInsets.only(top: 60, bottom: 8),
+      child: Column(
+        children: [
+          const RippleWaves(
+            from: 22,
+            reach: 72,
+            count: 3,
+            child: RippleLogo(size: 48),
+          ),
+          const SizedBox(height: 44),
+          Text(
+            version == null ? 'Ripple' : 'Ripple $version',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Made by Rohan Debnath',
+            style: TextStyle(fontSize: 13, color: c.textSecondary),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -217,6 +256,11 @@ class _AboutGroup extends ConsumerWidget {
         RippleIcon(RippleIcons.chevronRight, size: 16, color: c.textSecondary);
     return _Group(
       children: [
+        _Row(
+          title: 'Take the tour',
+          trailing: chevron(),
+          onTap: () => Navigator.of(context).push(WelcomeScreen.tourRoute()),
+        ),
         _Row(
           title: 'Privacy Policy',
           trailing: chevron(),
@@ -389,7 +433,7 @@ class _LongDistanceGroup extends ConsumerWidget {
         if (!status.active)
           _Row(
             title: 'Get Premium',
-            subtitle: '₹50 per user / month · email $_contactEmail',
+            subtitle: '₹39 per user / month · email $_contactEmail',
             height: 64,
             trailing: RippleIcon(
               RippleIcons.copy,
@@ -480,15 +524,16 @@ class _UpdateAvailable extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final busy =
-        progress.phase == UpdatePhase.downloading ||
-        progress.phase == UpdatePhase.installing;
+    final busy = progress.busy;
     final subtitle = switch (progress.phase) {
+      UpdatePhase.downloading when progress.starting =>
+        'Starting the download…',
       UpdatePhase.downloading =>
         'Downloading… ${(progress.fraction * 100).round()} %',
       UpdatePhase.installing => 'Opening the installer…',
       UpdatePhase.failed => progress.error,
-      UpdatePhase.idle => update.sizeLabel,
+      UpdatePhase.idle ||
+      UpdatePhase.cancelled => '${update.sizeLabel} · See what\'s new',
     };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -498,27 +543,34 @@ class _UpdateAvailable extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Ripple ${update.version} is available',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                // Opens the update screen (after "Later", it only opens by
+                // itself again the next day).
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () =>
+                      Navigator.of(context).push(UpdateScreen.route(update)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Ripple ${update.version} is available',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle ?? '',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: progress.phase == UpdatePhase.failed
-                            ? dangerText(context)
-                            : c.textPrimary.withValues(alpha: 0.66),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle ?? '',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: progress.phase == UpdatePhase.failed
+                              ? dangerText(context)
+                              : c.textPrimary.withValues(alpha: 0.66),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -548,23 +600,10 @@ class _UpdateAvailable extends ConsumerWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(2),
               child: LinearProgressIndicator(
-                value: progress.fraction,
+                value: progress.starting ? null : progress.fraction,
                 minHeight: 4,
                 color: c.accent,
                 backgroundColor: c.textPrimary.withValues(alpha: 0.12),
-              ),
-            ),
-          ],
-          if (update.notes.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              update.notes,
-              maxLines: 6,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.4,
-                color: c.textPrimary.withValues(alpha: 0.72),
               ),
             ),
           ],

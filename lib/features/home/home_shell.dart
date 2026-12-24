@@ -6,21 +6,26 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../player/equalizer.dart';
 import '../../core/notifications/invite_notifications.dart';
+import '../../core/database/database_provider.dart';
 import '../../core/push/push.dart';
 import '../../core/theme/ripple_colors.dart';
+import '../../core/update/update_screen.dart';
 import '../../core/update/updater.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/ripple_icons.dart';
+import '../../core/widgets/ripple_waves.dart';
 import '../../core/widgets/surfaces.dart';
 import '../library/library_screen.dart';
+import '../mix/habits.dart';
 import '../player/glow_providers.dart';
 import '../player/mini_player.dart';
 import '../player/player_providers.dart';
 import '../premium/premium_api.dart';
 import '../settings/settings_screen.dart';
 import '../auth/auth_providers.dart';
+import '../together/jam_providers.dart';
 import '../together/pairing_providers.dart';
 import '../together/session_providers.dart';
 import '../together/together_screen.dart';
@@ -58,6 +63,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   int _tab = 0;
   Object? _notifiedFor; // the invite we already showed a notification for
   bool _toldUpdate = false; // the "update available" toast, once per launch
+  bool _asking = false; // "Add to the Jam?" is open
+  bool _joining = false; // answering an invite: nothing may get in the way
+  bool _updateOpen = false; // the update screen is open
+  DateTime _checkedUpdates = DateTime.now();
+  late final AppLifecycleListener _lifecycle;
 
   /// iOS 26: scrolling down shrinks the tab bar to the selected tab's
   /// circle (the mini-player slides in next to it); scrolling up or
@@ -84,17 +94,36 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       if (mounted) showToast(context, text, icon: RippleIcons.jam);
     };
     SessionUi.ask = (title, message, action) async {
-      if (!mounted) return false;
-      return confirm(
-        context,
-        title: title,
-        message: message,
-        action: action,
-        destructive: false,
-      );
+      // One question at a time (a quick second tap on a song).
+      if (!mounted || _asking) return false;
+      _asking = true;
+      try {
+        return await confirm(
+          context,
+          title: title,
+          message: message,
+          action: action,
+          destructive: false,
+        );
+      } finally {
+        _asking = false;
+      }
     };
+    // A music app stays open for days, so opening it again looks for an
+    // update too, at most every 6 hours.
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        final now = DateTime.now();
+        if (now.difference(_checkedUpdates) < const Duration(hours: 6)) return;
+        if (ref.read(updaterProvider).busy) return;
+        _checkedUpdates = now;
+        ref.invalidate(updateCheckProvider);
+      },
+    );
     // Put back the saved equalizer as soon as the app starts.
     ref.read(equalizerProvider);
+    // Starts noticing what you like, for your mix (it only watches).
+    ref.read(habitsProvider);
     // Signed in (now or at start-up): let the Worker know where to send invites.
     ref.listenManual(authUserProvider, (_, next) {
       final user = next.value;
@@ -105,6 +134,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   void dispose() {
     InviteNotifications.onAction = null;
+    _lifecycle.dispose();
     _minimize.dispose();
     super.dispose();
   }
@@ -116,6 +146,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     Navigator.of(context).popUntil((route) => route.isFirst);
     _select(1);
     if (action != InviteNotifications.join) return;
+    _joining = true;
+    try {
+      await _joinPartner();
+    } finally {
+      _joining = false;
+    }
+  }
+
+  Future<void> _joinPartner() async {
     // Ripple may have just been started by this tap: sign-in and the link
     // are still loading. Wait for them (up to 8 s) before joining.
     for (var i = 0; i < 40 && ref.read(pairingProvider).value == null; i++) {
@@ -175,14 +214,54 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   void _watchUpdates() {
     ref.listen(updateCheckProvider, (_, next) {
       final update = next.value;
-      if (update == null || _toldUpdate || !mounted) return;
+      // (While checking again, `value` is still the previous answer.)
+      if (update == null || next.isLoading) return;
+      _offerUpdate(update);
+    });
+  }
+
+  static const _postponedKey = 'update.postponed';
+
+  /// Opens the update screen. A small message instead when you said "Later"
+  /// less than a day ago, or when you're in the middle of something: an
+  /// invite, a session, or another screen.
+  Future<void> _offerUpdate(AppUpdate update) async {
+    if (_updateOpen) return;
+    final db = ref.read(databaseProvider);
+    String? postponed;
+    try {
+      postponed = await db.readValue(_postponedKey);
+    } catch (_) {} // then it just asks
+    if (!mounted || _updateOpen) return;
+
+    final busy =
+        _joining ||
+        ref.read(togetherProvider) != null ||
+        ref.read(jamProvider) != null ||
+        ref.read(updaterProvider).busy ||
+        Navigator.of(context).canPop();
+    if (busy || !mayOfferUpdate(update.version, postponed, DateTime.now())) {
+      if (_toldUpdate) return;
       _toldUpdate = true;
       showToast(
         context,
         'Ripple ${update.version} is available. Update in Settings.',
         icon: RippleIcons.refresh,
       );
-    });
+      return;
+    }
+
+    _updateOpen = true;
+    try {
+      await Navigator.of(context).push(UpdateScreen.route(update));
+    } finally {
+      _updateOpen = false;
+    }
+    // Closed, whichever way: don't open it again for a day.
+    await db.writeValue(
+      _postponedKey,
+      '${update.version}|${DateTime.now().millisecondsSinceEpoch}',
+    );
   }
 
   @override
@@ -212,9 +291,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 child: IndexedStack(
                   index: _tab,
                   children: [
-                    LibraryScreen(onOpenTogether: () => _select(1)),
-                    const TogetherScreen(asTab: true),
-                    const SettingsScreen(),
+                    for (final (i, page) in [
+                      LibraryScreen(onOpenTogether: () => _select(1)),
+                      const TogetherScreen(asTab: true),
+                      const SettingsScreen(),
+                    ].indexed)
+                      ActiveTab(active: i == _tab, child: page),
                   ],
                 ),
               ),
@@ -300,7 +382,12 @@ class _TabBar extends StatelessWidget {
     return GlassTabBar.minimizable(
       // Same iOS 27 frosted glass as the mini-player.
       settings: frostedGlass(context, strong: true),
-      quality: GlassQuality.standard, // smooth over the scrolling list
+      // The selected pill lifts into a real lens that bends what's under it
+      // while you press or slide it (like the theme switch in Settings). It
+      // costs nothing at rest; the bar itself stays on the light quality,
+      // because it's redrawn on every frame of a scrolling list.
+      quality: GlassQuality.premium,
+      backgroundQuality: GlassQuality.standard,
       selectedIndex: index,
       onTabSelected: onSelect,
       minimizeController: minimize,

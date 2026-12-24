@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -11,6 +12,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'app.dart';
 import 'core/notifications/invite_notifications.dart';
 import 'core/push/push.dart';
+import 'core/utils/frame_log.dart';
 import 'core/database/app_database.dart';
 import 'core/database/database_provider.dart';
 import 'features/player/audio_handler.dart';
@@ -54,6 +56,8 @@ Future<void> main() async {
     ),
   );
 
+  FrameLog.start(); // only with --dart-define=FRAMES=true
+
   runApp(
     LiquidGlassWidgets.wrap(
       // Follow our own Light / Dark / System setting, not just the phone's.
@@ -72,4 +76,16 @@ Future<void> main() async {
       ),
     ),
   );
+
+  // Get the glass lens (tab bar, theme switch) ready in the background, or
+  // the first touch freezes while its shaders are prepared. A little after
+  // the start, so it doesn't hold up the first screen and its covers.
+  Timer(const Duration(seconds: 3), () {
+    unawaited(
+      LiquidGlassWidgets.initialize(
+        enablePerformanceMonitor: false,
+        warmUpMode: GlassWarmUpMode.always,
+      ).catchError((Object e) => debugPrint('Glass warm-up failed: $e')),
+    );
+  });
 }

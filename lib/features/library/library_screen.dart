@@ -1,34 +1,132 @@
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassProgressIndicator;
 
 import '../../core/widgets/dialogs.dart';
 import '../../core/database/app_database.dart';
 import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/ripple_icons.dart';
+import '../../core/widgets/ripple_logo.dart';
+import '../../core/widgets/ripple_waves.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/default_cover.dart';
 import '../../core/widgets/glass.dart';
+import '../../core/widgets/press_row.dart';
+import '../../core/widgets/search_field.dart';
 import '../../core/widgets/surfaces.dart';
 import '../home/home_shell.dart';
+import '../mix/mix_widgets.dart';
 import '../player/player_providers.dart';
+import '../../core/utils/alphabet.dart';
+import 'alphabet_bar.dart';
 import 'collection_screen.dart';
 import 'data/song.dart';
 import 'library_providers.dart';
 import 'playlist_screen.dart';
 import 'song_options_sheet.dart';
 
-class LibraryScreen extends ConsumerWidget {
+/// Every song row with a cover has this height (also used to jump to a
+/// letter without measuring anything).
+const _songRowHeight = 60.0;
+
+class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key, this.onOpenTogether});
 
   /// The round button next to the title (switches to the Together tab).
   final VoidCallback? onOpenTogether;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  final _scroll = ScrollController();
+  final _listKey = GlobalKey(); // the tab's content, under the header
+
+  /// Where the A–Z bar starts: at the first song while the header is on
+  /// screen, then just under the status bar. null = not known yet.
+  final _barTop = ValueNotifier<double?>(null);
+  bool _holdingBar = false;
+
+  /// The letter of the first song on screen, for the A–Z bar.
+  final _letter = ValueNotifier<int>(0);
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _barTop.dispose();
+    _letter.dispose();
+    super.dispose();
+  }
+
+  double get _screenTop => MediaQuery.paddingOf(context).top + 12;
+
+  /// How far down the page the list starts (the header's full height).
+  double? get _listStart {
+    final list = _listKey.currentContext?.findRenderObject();
+    if (list is! RenderSliver || !list.attached) return null;
+    return list.constraints.precedingScrollExtent;
+  }
+
+  void _onScroll() {
+    _placeBar();
+    _findLetter();
+  }
+
+  void _findLetter() {
+    // While you slide along the bar, it's the letter under your finger.
+    if (!mounted || _holdingBar || _scroll.positions.length != 1) return;
+    final start = _listStart;
+    final letters = ref.read(songLettersProvider);
+    if (start == null || letters == null) return;
+    final past = _scroll.position.pixels + _screenTop - start;
+    // Half a row of slack: a row counts as gone when half of it is.
+    _letter.value = letterAt(letters, (past / _songRowHeight + 0.5).floor());
+  }
+
+  void _placeBar() {
+    // It stays still under a finger, or its letters would slide away.
+    if (!mounted || _holdingBar || _scroll.positions.length != 1) return;
+    final start = _listStart;
+    if (start == null) return;
+    _barTop.value = math.max(_screenTop, start - _scroll.position.pixels);
+  }
+
+  void _pickLetter(int letter, List<int> starts) {
+    // The dot stays on the letter you picked, also near the end of the
+    // list, where that song can't reach the top of the screen.
+    _letter.value = letterAt(starts, starts[letter]);
+    _jumpToSong(starts[letter]);
+  }
+
+  void _jumpToSong(int index) {
+    if (_scroll.positions.length != 1) return;
+    final start = _listStart;
+    if (start == null) return;
+    final to = start + index * _songRowHeight - _screenTop;
+    _scroll.jumpTo(to.clamp(0.0, _scroll.position.maxScrollExtent));
+  }
+
+  void _holdBar(bool holding) {
+    _holdingBar = holding;
+    if (!holding) _placeBar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final songs = ref.watch(songsProvider);
+    final letters = ref.watch(libraryTabProvider) == LibraryTab.songs
+        ? ref.watch(songLettersProvider)
+        : null;
     ref.watch(sessionRestoreProvider); // put last session back once songs load
     final top = MediaQuery.paddingOf(context).top;
 
@@ -36,7 +134,12 @@ class LibraryScreen extends ConsumerWidget {
       // skipLoadingOnRefresh (default) keeps the list on screen during a rescan,
       // so the scroll position is never thrown away.
       loading: () => const Center(
-        child: GlassProgressIndicator.circular(size: 28, strokeWidth: 3),
+        child: RippleWaves(
+          from: 34,
+          reach: 130,
+          period: Duration(seconds: 3),
+          child: RippleLogo(size: 76),
+        ),
       ),
       error: (e, _) => Center(
         child: Padding(
@@ -50,23 +153,62 @@ class LibraryScreen extends ConsumerWidget {
       // No SafeArea and no pull-to-refresh: the list scrolls under the
       // status bar (the shell fades it there), like the design.
       // Rescanning lives in Settings.
-      data: (_) => CustomScrollView(
-        // Each tab owns its scroll position (tabs live side by side in an
-        // IndexedStack and must not share Android's primary controller).
-        primary: false,
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        slivers: [
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(20, top + 12, 20, 6),
-            sliver: SliverToBoxAdapter(
-              child: _Header(onOpenTogether: onOpenTogether),
+      data: (_) => Stack(
+        fit: StackFit.expand,
+        children: [
+          // Fires when the page's size changes without scrolling (the first
+          // layout, the "Continue listening" card appearing).
+          NotificationListener<ScrollMetricsNotification>(
+            onNotification: (n) {
+              if (n.metrics.axis == Axis.vertical) _onScroll();
+              return false;
+            },
+            child: CustomScrollView(
+              // Each tab owns its scroll position (tabs live side by side in
+              // an IndexedStack and must not share Android's primary
+              // controller).
+              controller: _scroll,
+              primary: false,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(20, top + 12, 20, 6),
+                  sliver: SliverToBoxAdapter(
+                    child: _Header(onOpenTogether: widget.onOpenTogether),
+                  ),
+                ),
+                _TabContent(key: _listKey),
+                // Room for the mini-player + tab bar
+                SliverToBoxAdapter(
+                  child: SizedBox(height: ShellMetrics.listEndPadding(context)),
+                ),
+              ],
             ),
           ),
-          const _TabContent(),
-          // Room for the mini-player + tab bar
-          SliverToBoxAdapter(
-            child: SizedBox(height: ShellMetrics.listEndPadding(context)),
-          ),
+          if (letters != null)
+            ValueListenableBuilder(
+              valueListenable: _barTop,
+              builder: (context, barTop, bar) => barTop == null
+                  ? const SizedBox.shrink()
+                  : Positioned(
+                      top: barTop,
+                      right: 0,
+                      width: AlphabetBar.width,
+                      // Clear of the mini-player and tab bar.
+                      bottom:
+                          ShellMetrics.miniPlayerBottom(context) +
+                          ShellMetrics.miniPlayerHeight +
+                          12,
+                      child: bar!,
+                    ),
+              child: RepaintBoundary(
+                child: AlphabetBar(
+                  current: _letter,
+                  onHold: _holdBar,
+                  onLetter: (i) => _pickLetter(i, letters),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -146,6 +288,8 @@ class _Header extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
         const _ContinueCard(),
+        if (tab == LibraryTab.songs || tab == LibraryTab.playlists)
+          MixCard(showLearning: tab == LibraryTab.playlists),
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Row(
@@ -193,74 +337,12 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
     super.dispose();
   }
 
-  void _set(String q) {
-    ref.read(searchQueryProvider.notifier).set(q);
-    setState(() {}); // show/hide the clear button
-  }
-
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = Theme.of(context).textTheme;
-    // iOS search field: a flat rounded field (iOS draws these plain, not
-    // as glass), with a clear (x) button while there's text. Flat = it
-    // costs nothing while the header scrolls.
-    return Container(
-      height: 44,
-      decoration: BoxDecoration(
-        color: c.glass,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: c.glassEdge),
-      ),
-      child: Row(
-        children: [
-          const SizedBox(width: 14),
-          RippleIcon(
-            RippleIcons.search,
-            size: 18,
-            color: c.textPrimary.withValues(alpha: 0.7),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: _controller,
-              onChanged: _set,
-              style: t.bodyLarge,
-              cursorColor: c.accent,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                isCollapsed: true,
-                border: InputBorder.none,
-                hintText: 'Songs, artists, folders',
-                hintStyle: t.bodyLarge?.copyWith(
-                  color: c.textPrimary.withValues(alpha: 0.55),
-                ),
-              ),
-            ),
-          ),
-          if (_controller.text.isNotEmpty)
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                _controller.clear();
-                _set('');
-              },
-              child: SizedBox(
-                width: 40,
-                height: 44,
-                child: Center(
-                  child: RippleIcon(
-                    RippleIcons.close,
-                    size: 16,
-                    color: c.textSecondary,
-                  ),
-                ),
-              ),
-            )
-          else
-            const SizedBox(width: 14),
-        ],
-      ),
+    return RippleSearchField(
+      controller: _controller,
+      onChanged: (q) => ref.read(searchQueryProvider.notifier).set(q),
+      hint: 'Songs, artists, folders',
     );
   }
 }
@@ -364,7 +446,7 @@ class _ContinueCard extends ConsumerWidget {
 // ---------------- Content for the selected tab ----------------
 
 class _TabContent extends ConsumerWidget {
-  const _TabContent();
+  const _TabContent({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -385,8 +467,8 @@ class _TabContent extends ConsumerWidget {
         sliver = songs.isEmpty
             ? empty()
             : SliverFixedExtentList.builder(
-                itemExtent:
-                    60, // every song row is 60 px: no measuring while scrolling
+                itemExtent: _songRowHeight, // no measuring while scrolling
+                addAutomaticKeepAlives: false, // nothing to keep: lighter
                 itemCount: songs.length,
                 itemBuilder: (_, i) => SongTile(
                   song: songs[i],
@@ -400,8 +482,8 @@ class _TabContent extends ConsumerWidget {
         sliver = favs.isEmpty
             ? empty('No favourites yet.\nTap ♥ on Now Playing to add one.')
             : SliverFixedExtentList.builder(
-                itemExtent:
-                    60, // every song row is 60 px: no measuring while scrolling
+                itemExtent: _songRowHeight, // no measuring while scrolling
+                addAutomaticKeepAlives: false, // nothing to keep: lighter
                 itemCount: favs.length,
                 itemBuilder: (_, i) => SongTile(
                   song: favs[i],
@@ -541,8 +623,11 @@ class _TabContent extends ConsumerWidget {
               );
     }
 
+    // The A–Z bar gets a little room of its own beside the song times.
+    final bar =
+        tab == LibraryTab.songs && ref.watch(songLettersProvider) != null;
     return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: EdgeInsets.only(left: 20, right: bar ? 28 : 20),
       sliver: sliver,
     );
   }
@@ -661,6 +746,7 @@ class SongTile extends ConsumerWidget {
     this.onTap,
     this.onLongPress,
     this.number,
+    this.highlight = '',
   });
   final Song song;
   final VoidCallback? onTap;
@@ -668,6 +754,9 @@ class SongTile extends ConsumerWidget {
 
   /// Album pages show the track number instead of the cover.
   final int? number;
+
+  /// The search that found it: shown in the accent colour in the texts.
+  final String highlight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -677,7 +766,7 @@ class SongTile extends ConsumerWidget {
     );
     final dim = c.textPrimary;
 
-    return InkWell(
+    return PressRow(
       onTap: onTap,
       onLongPress: onLongPress == null
           ? null
@@ -685,9 +774,8 @@ class SongTile extends ConsumerWidget {
               rememberPressed(context); // the menu grows out of this row
               onLongPress!();
             },
-      borderRadius: BorderRadius.circular(14),
       child: SizedBox(
-        height: number == null ? 60 : 54,
+        height: number == null ? _songRowHeight : 54,
         child: Row(
           children: [
             if (number == null) ...[
@@ -713,8 +801,8 @@ class SongTile extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    song.title,
+                  Text.rich(
+                    _marked(song.title, highlight, c.accent),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -725,8 +813,8 @@ class SongTile extends ConsumerWidget {
                   ),
                   if (number == null) ...[
                     const SizedBox(height: 2),
-                    Text(
-                      song.artist,
+                    Text.rich(
+                      _marked(song.artist, highlight, c.accent),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -752,4 +840,24 @@ class SongTile extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// [text] with the part that matches [query] in [color].
+TextSpan _marked(String text, String query, Color color) {
+  final low = text.toLowerCase();
+  final at = query.isEmpty || low.length != text.length
+      ? -1
+      : low.indexOf(query.toLowerCase());
+  if (at < 0) return TextSpan(text: text);
+  final end = at + query.length;
+  return TextSpan(
+    children: [
+      TextSpan(text: text.substring(0, at)),
+      TextSpan(
+        text: text.substring(at, end),
+        style: TextStyle(color: color),
+      ),
+      TextSpan(text: text.substring(end)),
+    ],
+  );
 }

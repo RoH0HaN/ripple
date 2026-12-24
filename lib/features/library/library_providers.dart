@@ -3,6 +3,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/database/database_provider.dart';
 import '../../core/permissions/media_permission.dart';
+import '../../core/utils/alphabet.dart';
 import '../player/player_providers.dart';
 import '../settings/settings_provider.dart';
 import '../../core/database/app_database.dart';
@@ -39,12 +40,13 @@ final mediaAccessProvider =
       MediaAccessNotifier.new,
     );
 
-/// All songs on the phone. Rescans when "Hide short audio" changes.
-final songsProvider = FutureProvider<List<Song>>((ref) {
+/// All songs on the phone, A to Z. Rescans when "Hide short audio" changes.
+final songsProvider = FutureProvider<List<Song>>((ref) async {
   final hideShort = ref.watch(settingsProvider.select((s) => s.hideShortAudio));
-  return MediaStoreSource.querySongs(
+  final songs = await MediaStoreSource.querySongs(
     minDuration: hideShort ? const Duration(seconds: 30) : Duration.zero,
   );
+  return sortedByTitle(songs, (s) => s.title);
 });
 
 // ---------- Tabs ----------
@@ -101,6 +103,14 @@ final filteredSongsProvider = Provider<List<Song>>((ref) {
             s.album.toLowerCase().contains(q),
       )
       .toList();
+});
+
+/// The A–Z bar on the Songs tab: where each letter starts in the list.
+/// null = no bar (searching, or too few songs to need one).
+final songLettersProvider = Provider<List<int>?>((ref) {
+  final songs = _all(ref);
+  if (_q(ref).isNotEmpty || songs.length < 20) return null;
+  return letterStarts(songs.map((s) => s.title));
 });
 
 final albumsProvider = Provider<List<Album>>((ref) => groupAlbums(_all(ref)));

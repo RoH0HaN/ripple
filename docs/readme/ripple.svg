@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360" width="360" height="360" role="img" aria-label="The Ripple logo with ripples spreading from it">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9A8BFF"/>
+      <stop offset="1" stop-color="#5B47E0"/>
+    </linearGradient>
+  </defs>
+  <style>
+    .w { fill: #8f7dff; stroke: #8f7dff; stroke-width: 1.6; transform-origin: 180px 180px; opacity: 0; animation: w 5s cubic-bezier(.2,.6,.4,1) infinite; vector-effect: non-scaling-stroke; fill-opacity: .16; }
+    .b { animation-delay: 1.25s } .c { animation-delay: 2.5s } .d { animation-delay: 3.75s }
+    @keyframes w { 0% { transform: scale(.32); opacity: 0 } 14% { opacity: .85 } 100% { transform: scale(1); opacity: 0 } }
+    @media (prefers-reduced-motion: reduce) { .w { animation: none; opacity: .35 } .b { transform: scale(.8) } .c { transform: scale(.62) } .d { transform: scale(.46) } }
+  </style>
+  <circle class="w" cx="180" cy="180" r="172"/>
+  <circle class="w b" cx="180" cy="180" r="172"/>
+  <circle class="w c" cx="180" cy="180" r="172"/>
+  <circle class="w d" cx="180" cy="180" r="172"/>
+  <rect x="122" y="122" width="116" height="116" rx="27" fill="url(#g)"/>
+  <circle cx="180" cy="180" r="37.5" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="3.5"/>
+  <circle cx="180" cy="180" r="22" fill="none" stroke="#fff" stroke-width="5"/>
+  <circle cx="180" cy="180" r="8.7" fill="#fff"/>
+</svg>

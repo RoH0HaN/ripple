@@ -1,6 +1,8 @@
 import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
+import 'package:flutter/gestures.dart'
+    show GestureDisposition, PanGestureRecognizer, PointerDownEvent;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -87,7 +89,7 @@ class EqualizerScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(26, 2, 26, 14),
               child: Text(
                 eq.enabled
-                    ? 'Drag the dots to shape the sound'
+                    ? 'Slide up or down on a band to shape the sound'
                     : 'Turn it on, or pick a preset below',
                 style: TextStyle(fontSize: 13, color: c.textSecondary),
               ),
@@ -171,6 +173,17 @@ class EqualizerScreen extends ConsumerWidget {
 
 // ---------------- The curve editor ----------------
 
+/// Takes the finger the moment it lands. A normal drag has to win it from
+/// the page first, and the page wins every straight up or down slide: that's
+/// why it scrolled instead of moving the band.
+class _HoldNow extends PanGestureRecognizer {
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
+  }
+}
+
 class _CurveEditor extends StatefulWidget {
   const _CurveEditor({
     required this.gains,
@@ -191,6 +204,7 @@ class _CurveEditorState extends State<_CurveEditor>
   static const _pad = 22.0; // room above and below for the dots
 
   int? _active; // the band being dragged
+  double _y = 0; // where its dot would be, following your finger
   int _lastStep = 0;
 
   // Smoothly animates between presets.
@@ -255,20 +269,38 @@ class _CurveEditorState extends State<_CurveEditor>
     return db;
   }
 
-  void _move(Offset p, double width, {bool start = false}) {
-    if (start) _active = _bandAt(p.dx, width);
+  double _yOf(double db) =>
+      _pad + (kEqMaxDb - db) / (2 * kEqMaxDb) * (_height - 2 * _pad);
+
+  /// Your finger is on a band: take hold of its dot, wherever in the column
+  /// you touched. The sound only changes once you move.
+  void _grab(Offset p, double width) {
+    final band = _bandAt(p.dx, width);
+    _y = _yOf(widget.gains[band]);
+    _lastStep = widget.gains[band].round();
+    setState(() => _active = band);
+    HapticFeedback.selectionClick();
+  }
+
+  /// The dot moves as far as your finger does.
+  void _drag(double dy) {
     final band = _active;
     if (band == null) return;
-    final db = _dbAt(p.dy);
+    // Stops at the ends, so turning round works at once.
+    _y = (_y + dy).clamp(_pad, _height - _pad);
+    final db = _dbAt(_y);
+    if (db == widget.gains[band]) return;
     final step = db.round();
-    if (step != _lastStep || start) {
+    if (step != _lastStep) {
       _lastStep = step;
       HapticFeedback.selectionClick();
     }
     widget.onChanged(band, db);
   }
 
-  void _end() => setState(() => _active = null);
+  void _end() {
+    if (mounted && _active != null) setState(() => _active = null);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -278,13 +310,18 @@ class _CurveEditorState extends State<_CurveEditor>
         final width = box.maxWidth;
         return Column(
           children: [
-            GestureDetector(
+            RawGestureDetector(
               behavior: HitTestBehavior.opaque,
-              onPanStart: (d) =>
-                  setState(() => _move(d.localPosition, width, start: true)),
-              onPanUpdate: (d) => _move(d.localPosition, width),
-              onPanEnd: (_) => _end(),
-              onPanCancel: _end,
+              gestures: {
+                _HoldNow: GestureRecognizerFactoryWithHandlers<_HoldNow>(
+                  _HoldNow.new,
+                  (it) => it
+                    ..onStart = ((d) => _grab(d.localPosition, width))
+                    ..onUpdate = ((d) => _drag(d.delta.dy))
+                    ..onEnd = ((_) => _end())
+                    ..onCancel = _end,
+                ),
+              },
               child: AnimatedBuilder(
                 animation: _anim,
                 builder: (context, _) => CustomPaint(

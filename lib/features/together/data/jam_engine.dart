@@ -1084,7 +1084,21 @@ class JamEngine implements SharedQueueSource {
     if (!p.playing) {
       // Start a little ahead: seeking and starting take ~150 ms.
       await _setSpeed(1.0);
+      final took = Stopwatch()..start();
       await p.seek(Duration(milliseconds: target + _startLeadMs));
+      final firstSeek = took.elapsedMilliseconds;
+      // (Unless the song changed meanwhile: that one gets its own start.)
+      final again = firstSeek > 250 && !_disposed && m['key'] == _loadedKey;
+      if (again) {
+        // A song just loaded can take a while to seek the first time: the
+        // host has moved on meanwhile, so aim again from right now.
+        final now = pos + (link.partnerNow() - at) + _startLeadMs;
+        await p.seek(Duration(milliseconds: now));
+      }
+      _log(
+        'starting: the first seek took $firstSeek ms'
+        '${again ? ', aimed again' : ''}',
+      );
       unawaited(p.play()); // completes only when playback stops
       _lastFix = DateTime.now();
       _gaps.clear();

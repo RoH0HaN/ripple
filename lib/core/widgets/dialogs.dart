@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../theme/ripple_colors.dart';
-import 'glass.dart';
+import 'frost.dart';
 import 'ripple_icons.dart';
+import 'surfaces.dart';
 
 import 'dart:async';
 
@@ -103,52 +103,48 @@ class _GlassToastState extends State<_GlassToast>
         child: Material(
           type: MaterialType
               .transparency, // proper text style, no yellow underline
-          child: FadeTransition(
-            opacity: _curve,
-            child: SlideTransition(
-              position: Tween(
-                begin: const Offset(0, 0.6),
-                end: Offset.zero,
-              ).animate(_curve),
-              child: ScaleTransition(
-                scale: Tween(begin: 0.94, end: 1.0).animate(_curve),
+          // The frost fades itself: inside a FadeTransition its blur
+          // would only pop in at the end.
+          child: AnimatedBuilder(
+            animation: _curve,
+            builder: (context, child) => FractionalTranslation(
+              translation: Offset(0, 0.6 * (1 - _curve.value)),
+              child: Transform.scale(
+                scale: 0.94 + 0.06 * _curve.value,
                 child: Center(
-                  child: Glass(
-                    strong: true,
-                    radius: 26,
-                    padding: const EdgeInsets.fromLTRB(8, 8, 18, 8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 30,
-                          height: 30,
-                          decoration: BoxDecoration(
-                            color: c.accent,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: RippleIcon(
-                            widget.icon,
-                            size: 16,
-                            color: c.background,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            widget.message,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
+                  child: Frost(radius: 26, show: _curve.value, child: child!),
+                ),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 18, 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: c.accent,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: RippleIcon(
+                      widget.icon,
+                      size: 16,
+                      color: c.background,
                     ),
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      widget.message,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -184,7 +180,7 @@ Rect? takePressedRect() {
 }
 
 /// Ask for a name (new playlist / rename). Returns null if cancelled.
-/// An iOS glass alert with a glass text field.
+/// A frosted iOS alert with a text field.
 Future<String?> askName(
   BuildContext context, {
   required String title,
@@ -195,31 +191,19 @@ Future<String?> askName(
 }) async {
   final controller = TextEditingController(text: initial);
   final nav = Navigator.of(context, rootNavigator: true);
-  final name = await GlassDialog.show<String>(
-    context: context,
+  final name = await showFrostedAlert<String?>(
+    context,
     title: title,
-    barrierDismissible: true,
-    content: Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: GlassTextField(
-        controller: controller,
-        autofocus: true,
-        placeholder: placeholder,
-        textCapitalization: capitals
-            ? TextCapitalization.characters
-            : TextCapitalization.sentences,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => nav.pop(controller.text.trim()),
-      ),
+    sideBySide: true,
+    content: _AlertField(
+      controller: controller,
+      placeholder: placeholder,
+      capitals: capitals,
+      onSubmitted: () => nav.pop(controller.text.trim()),
     ),
     actions: [
-      GlassDialogAction(label: 'Cancel', onPressed: () => nav.pop()),
-      GlassDialogAction(
-        label: action,
-        isPrimary: true,
-        tintColor: context.colors.accent,
-        onPressed: () => nav.pop(controller.text.trim()),
-      ),
+      AlertAction('Cancel', () => null),
+      AlertAction(action, () => controller.text.trim(), primary: true),
     ],
   );
   // Dispose after the closing animation, not during it.
@@ -227,7 +211,53 @@ Future<String?> askName(
   return name;
 }
 
-/// Yes/no confirmation, as an iOS glass alert. Returns true only if confirmed.
+/// The text field in [askName]: a flat, sunken pill (no glass on glass).
+class _AlertField extends StatelessWidget {
+  const _AlertField({
+    required this.controller,
+    required this.placeholder,
+    required this.capitals,
+    required this.onSubmitted,
+  });
+  final TextEditingController controller;
+  final String placeholder;
+  final bool capitals;
+  final VoidCallback onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final style = Theme.of(context).textTheme.bodyLarge
+        ?.copyWith(fontSize: 16, color: c.textPrimary);
+    return Inset(
+      radius: 24,
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: TextField(
+        controller: controller,
+        autofocus: true,
+        style: style,
+        cursorColor: c.accent,
+        textCapitalization: capitals
+            ? TextCapitalization.characters
+            : TextCapitalization.sentences,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => onSubmitted(),
+        decoration: InputDecoration(
+          isCollapsed: true,
+          border: InputBorder.none,
+          hintText: placeholder,
+          hintStyle: style?.copyWith(
+            color: c.textPrimary.withValues(alpha: 0.5),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Yes/no confirmation, as a frosted iOS alert. Returns true only if
+/// confirmed.
 Future<bool> confirm(
   BuildContext context, {
   required String title,
@@ -235,18 +265,14 @@ Future<bool> confirm(
   String action = 'Delete',
   bool destructive = true,
 }) async {
-  var ok = false;
-  await showGlassConfirmationDialog<void>(
-    context: context,
+  final ok = await showFrostedAlert<bool>(
+    context,
     title: title,
     message: message,
     actions: [
-      GlassConfirmationDialogAction(
-        label: action,
-        isDestructive: destructive,
-        onPressed: () => ok = true,
-      ),
+      AlertAction(action, () => true, destructive: destructive),
+      AlertAction('Cancel', () => false),
     ],
   );
-  return ok;
+  return ok ?? false;
 }

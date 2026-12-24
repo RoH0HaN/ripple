@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/ripple_colors.dart';
@@ -6,13 +7,14 @@ import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/surfaces.dart';
+import '../player/glow_providers.dart';
 import 'legal_texts.dart';
 
 enum LegalDoc { privacy, terms }
 
 /// Privacy Policy or Terms of Service, inside the app.
 /// The text comes from PRIVACY.md / TERMS.md (see legal_texts.dart).
-class LegalScreen extends StatelessWidget {
+class LegalScreen extends ConsumerWidget {
   const LegalScreen(this.doc, {super.key});
   final LegalDoc doc;
 
@@ -20,7 +22,7 @@ class LegalScreen extends StatelessWidget {
       CupertinoPageRoute(builder: (_) => LegalScreen(doc));
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final top = MediaQuery.paddingOf(context).top;
     final bottom = MediaQuery.paddingOf(context).bottom;
     final title = doc == LegalDoc.privacy
@@ -32,6 +34,7 @@ class LegalScreen extends StatelessWidget {
 
     return Scaffold(
       body: GlowBackground(
+        glows: ref.watch(appGlowsProvider),
         child: Stack(
           children: [
             ListView(

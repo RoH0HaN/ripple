@@ -21,7 +21,7 @@ Listen Together sends a copy of the song you're playing to the one person you've
 ## Premium and promo codes
 
 - **What Premium gives you:** Premium turns on long-distance mode, which sends Listen Together through a relay when a direct connection is blocked. One active Premium covers both people in a linked pair.
-- **How you get it:** Premium is activated with a promo code. Promo codes are sold directly by me. Email **rohan251@outlook.com**. The current price is **₹50 per user per month**; each monthly code gives 30 days of Premium. The price may change, but the price you agreed to when you bought your code is the one that applies.
+- **How you get it:** Premium is activated with a promo code. Promo codes are sold directly by me. Email **rohan251@outlook.com**. The current price is **₹39 per user per month**; each monthly code gives 30 days of Premium. The price may change, but the price you agreed to when you bought your code is the one that applies.
 - **How a code works:** each code gives Premium for the number of days stated when you get it (30 days for a monthly code). Premium does not renew by itself: for another month, get a new code. It can be used once per account and must be redeemed before it expires. Codes can't be exchanged for money.
 - **Refunds:** once a code has been redeemed it can't be refunded, except where the law requires it. If a code you bought doesn't work, email me and I'll fix it or replace it.
 - **Misuse:** I may cancel codes, or end Premium, that were obtained or used dishonestly, for example by guessing codes, reselling them, or posting them publicly.

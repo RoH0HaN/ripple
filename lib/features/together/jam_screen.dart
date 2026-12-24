@@ -12,6 +12,7 @@ import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/pop_in.dart';
 import '../../core/widgets/ripple_icons.dart';
+import '../../core/widgets/ripple_waves.dart';
 import '../../core/widgets/slide_up_route.dart';
 import '../../core/widgets/surfaces.dart';
 import '../auth/auth_providers.dart';
@@ -346,23 +347,28 @@ class _JamHero extends StatelessWidget {
     final c = context.colors;
     return Column(
       children: [
-        const SizedBox(height: 6),
-        Container(
-          width: 84,
-          height: 84,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: RadialGradient(
-              colors: [
-                c.accent.withValues(alpha: 0.45),
-                c.accent.withValues(alpha: 0.08),
-              ],
+        // Room for the ripples: the list cuts off what sticks out of it.
+        const SizedBox(height: 40),
+        RippleWaves(
+          from: 38,
+          reach: 90,
+          child: Container(
+            width: 84,
+            height: 84,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  c.accent.withValues(alpha: 0.45),
+                  c.accent.withValues(alpha: 0.08),
+                ],
+              ),
+              border: Border.all(color: c.accent.withValues(alpha: 0.5)),
             ),
-            border: Border.all(color: c.accent.withValues(alpha: 0.5)),
+            child: Icon(RippleIcons.jam, size: 38, color: c.textPrimary),
           ),
-          child: Icon(RippleIcons.jam, size: 38, color: c.textPrimary),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 34),
         Text(
           'Jam with friends',
           style: Theme.of(context).textTheme.headlineSmall,
@@ -697,7 +703,22 @@ class _GuestView extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
             child: Column(
               children: [
-                Avatar(name: jam.hostName, photo: jam.hostPhoto, size: 64),
+                RippleWaves(
+                  // Knocking, connecting or finding each other again.
+                  running:
+                      jam.status == JamStatus.waiting ||
+                      jam.status == JamStatus.connecting ||
+                      jam.reconnecting,
+                  from: 28,
+                  reach: 54,
+                  count: 3,
+                  period: const Duration(seconds: 3),
+                  child: Avatar(
+                    name: jam.hostName,
+                    photo: jam.hostPhoto,
+                    size: 64,
+                  ),
+                ),
                 const SizedBox(height: 10),
                 Text(
                   '$host\'s Jam',

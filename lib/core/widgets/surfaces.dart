@@ -379,7 +379,9 @@ class EdgeFade extends StatelessWidget {
               end: top ? Alignment.topCenter : Alignment.bottomCenter,
               colors: [
                 bg.withValues(alpha: 0),
-                bg.withValues(alpha: top ? 0.94 : 0.9),
+                // At the bottom, light enough for the list to show through
+                // the glass bars.
+                bg.withValues(alpha: top ? 0.94 : 0.62),
               ],
               stops: [0, solidUntil],
             ),

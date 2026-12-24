@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart'
+    show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:ota_update/ota_update.dart';
@@ -88,9 +90,57 @@ bool isNewer(String candidate, {required String than}) {
   return false;
 }
 
+/// The lines of the release notes worth showing: they're made from commit
+/// messages, so the ones about the project itself are left out.
+List<String> updateHighlights(String notes) {
+  final inside = RegExp(
+    r'^(readme|docs?|ci|worker|build|chore|test|refactor)\b.*?:',
+    caseSensitive: false,
+  );
+  final lines = <String>[];
+  for (final raw in notes.split('\n')) {
+    final bullet = RegExp(r'^\s*[-*•]\s+(.+)$').firstMatch(raw);
+    if (bullet == null) continue; // headings, links, empty lines
+    final line = bullet[1]!.replaceAll(RegExp(r'[*`]'), '').trim();
+    if (line.isEmpty || inside.hasMatch(line) || lines.contains(line)) {
+      continue;
+    }
+    lines.add(line);
+  }
+  // One release message that lists things ("New look, A-Z library, faster
+  // dialogs"): each gets its own line.
+  if (lines.length == 1 && !lines.first.contains(':')) {
+    final parts = lines.first
+        .split(RegExp(r',\s+(?:and\s+)?'))
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.length >= 3) {
+      return [
+        for (final p in parts.take(6)) p[0].toUpperCase() + p.substring(1),
+      ];
+    }
+  }
+  return lines.take(6).toList();
+}
+
+/// Whether the update screen may open by itself for [version]. After
+/// "Later" ([postponed] = "version|when"), it waits a day; a newer version
+/// is news again.
+bool mayOfferUpdate(String version, String? postponed, DateTime now) {
+  final parts = postponed?.split('|');
+  if (parts == null || parts.length != 2 || parts[0] != version) return true;
+  final at = int.tryParse(parts[1]);
+  if (at == null) return true;
+  final since = now.difference(DateTime.fromMillisecondsSinceEpoch(at));
+  return since.isNegative || since >= const Duration(days: 1);
+}
+
 // ---------------- Downloading and installing ----------------
 
-enum UpdatePhase { idle, downloading, installing, failed }
+/// [cancelled]: downloaded, but Android's installer was closed without
+/// installing it.
+enum UpdatePhase { idle, downloading, installing, cancelled, failed }
 
 @immutable
 class UpdateProgress {
@@ -98,23 +148,41 @@ class UpdateProgress {
   final UpdatePhase phase;
   final double fraction; // 0..1 while downloading
   final String? error;
+
+  /// Nothing has arrived yet: finding the server can take a while.
+  bool get starting => phase == UpdatePhase.downloading && fraction < 0.01;
+
+  /// Downloading, or in Android's installer.
+  bool get busy =>
+      phase == UpdatePhase.downloading || phase == UpdatePhase.installing;
 }
 
 final updaterProvider = NotifierProvider<Updater, UpdateProgress>(Updater.new);
 
 class Updater extends Notifier<UpdateProgress> {
   StreamSubscription<OtaEvent>? _sub;
+  Timer? _backCheck;
 
   @override
   UpdateProgress build() {
-    ref.onDispose(() => _sub?.cancel());
+    // Back in Ripple while "installing" = the installer was closed. (An
+    // update that does install closes Ripple.)
+    final lifecycle = AppLifecycleListener(
+      onResume: () => _checkInstaller(const Duration(milliseconds: 800)),
+    );
+    ref.onDispose(() {
+      _sub?.cancel();
+      _backCheck?.cancel();
+      lifecycle.dispose();
+    });
     return const UpdateProgress(UpdatePhase.idle);
   }
 
   /// Downloads the APK (with progress), then opens Android's installer.
   /// The first time, Android asks to allow "Install unknown apps" for Ripple.
   void install(AppUpdate update) {
-    if (state.phase == UpdatePhase.downloading) return;
+    if (state.busy) return;
+    _backCheck?.cancel();
     state = const UpdateProgress(UpdatePhase.downloading);
     _sub?.cancel();
     try {
@@ -134,6 +202,8 @@ class Updater extends Notifier<UpdateProgress> {
               case OtaStatus.INSTALLING:
               case OtaStatus.INSTALLATION_DONE:
                 state = const UpdateProgress(UpdatePhase.installing);
+                // In case the installer never shows up.
+                _checkInstaller(const Duration(seconds: 10));
               case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
                 _fail('Allow Ripple to install apps, then try again.');
               case OtaStatus.DOWNLOAD_ERROR:
@@ -145,6 +215,21 @@ class Updater extends Notifier<UpdateProgress> {
     } catch (e) {
       _fail('Couldn\'t install the update.');
     }
+  }
+
+  /// Soon after, still installing and still on Ripple's own screen? Then
+  /// there's no installer open: let the button work again.
+  void _checkInstaller(Duration after) {
+    if (state.phase != UpdatePhase.installing) return;
+    _backCheck?.cancel();
+    _backCheck = Timer(after, () {
+      if (state.phase != UpdatePhase.installing ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      _sub?.cancel();
+      state = const UpdateProgress(UpdatePhase.cancelled);
+    });
   }
 
   void _fail(String message) {

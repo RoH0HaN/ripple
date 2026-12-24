@@ -14,6 +14,8 @@ import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/pop_in.dart';
 import '../../core/widgets/ripple_icons.dart';
+import '../../core/widgets/ripple_logo.dart';
+import '../../core/widgets/ripple_waves.dart';
 import '../../core/widgets/slide_up_route.dart';
 import '../../core/widgets/surfaces.dart';
 import '../auth/auth_providers.dart';
@@ -131,9 +133,16 @@ class _Hero extends StatelessWidget {
     final c = context.colors;
     return Column(
       children: [
+        // Room for the ripples: the list cuts off what sticks out of it.
         const SizedBox(
-          height: 150,
-          child: Center(child: RippleRings(size: 150)),
+          height: 190,
+          child: Center(
+            child: RippleWaves(
+              from: 36,
+              reach: 94,
+              child: RippleLogo(size: 80),
+            ),
+          ),
         ),
         const Text(
           'Listen together',
@@ -900,7 +909,17 @@ class _SessionCardState extends ConsumerState<_SessionCard> {
               children: [
                 Row(
                   children: [
-                    _IconTile(icon),
+                    // Calling out to the other phone.
+                    RippleWaves(
+                      running:
+                          link.status.value == LinkStatus.waiting ||
+                          link.status.value == LinkStatus.connecting,
+                      from: 18,
+                      reach: 42,
+                      count: 3,
+                      period: const Duration(seconds: 3),
+                      child: _IconTile(icon),
+                    ),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(

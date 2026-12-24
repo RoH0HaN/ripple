@@ -12,7 +12,7 @@ Ripple is a music player for Android made by Rohan Debnath ("I", "me"). This pol
 
 ## Information that stays on your phone
 
-To play your music, Ripple reads the audio files on your phone and keeps a small local database with song details, cover thumbnails, favourites, playlists, saved positions and your settings. All of this stays on your phone and is removed when you uninstall Ripple.
+To play your music, Ripple reads the audio files on your phone and keeps a small local database with song details, cover thumbnails, favourites, playlists, saved positions, your settings, and which songs you play or skip and at what time of day (to make your mix; you can erase this from the mix's ⋯ menu). All of this stays on your phone and is removed when you uninstall Ripple.
 
 ## Information used for Listen Together
 

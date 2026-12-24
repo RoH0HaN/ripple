@@ -19,6 +19,11 @@ class RippleIcons {
   static const repeat = CupertinoIcons.repeat;
   static const repeatOne = CupertinoIcons.repeat_1;
 
+  // ---------- Your mix, what's new ----------
+  static const sparkles = CupertinoIcons.sparkles;
+  static const bolt = CupertinoIcons.bolt_fill;
+  static const wrench = CupertinoIcons.wrench_fill;
+
   // ---------- Song ----------
   static const heart = CupertinoIcons.heart;
   static const heartFilled = CupertinoIcons.heart_fill;

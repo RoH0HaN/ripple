@@ -101,6 +101,11 @@ LiquidGlassSettings frostedGlass(BuildContext context, {bool strong = false}) {
       ? LiquidGlassSettings.ios27Dark
       : LiquidGlassSettings.ios27Light;
   return base.copyWith(
+    // `blur` is what makes it frosted: the package only draws `frost` in its
+    // heavy "premium" quality, which Ripple doesn't use, and leaves the blur
+    // at 0.6, so the bars were see-through while still costing a full pass.
+    // Light enough that you still sense what's underneath, like iOS.
+    blur: strong ? 6 : 5,
     frost: strong ? 14 : 11,
     frostOpacity: isDark ? 0.8 : 0.7,
   );

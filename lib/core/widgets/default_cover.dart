@@ -1,17 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Cover for songs without album art. The same title always gets the same cover.
+///
+/// Drawn in one go (not built from nested boxes): every song row has one,
+/// also under its real cover, so it has to be light for smooth scrolling.
 class DefaultCover extends StatelessWidget {
   const DefaultCover({
     super.key,
     required this.seed,
     this.size = 46,
     this.radius = 12,
+    this.child,
   });
 
   final String seed;
   final double size;
   final double radius;
+
+  /// Drawn on top, at the same size (the real cover, once it's loaded).
+  final Widget? child;
 
   static const _palettes = [
     [Color(0xFFFFB38A), Color(0xFFFF7AA8), Color(0xFF7C5CFF)], // Dusk
@@ -32,44 +39,49 @@ class DefaultCover extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CustomPaint(
     // A simple stable hash, so a song keeps its cover between app launches.
-    final colors = paletteFor(seed);
+    painter: _CoverPainter(colors: paletteFor(seed), radius: radius),
+    child: SizedBox(width: size, height: size, child: child),
+  );
+}
 
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
-        gradient: LinearGradient(
+/// A soft gradient with a ring and a dot, like a record.
+class _CoverPainter extends CustomPainter {
+  const _CoverPainter({required this.colors, required this.radius});
+  final List<Color> colors;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, Radius.circular(radius)),
+      Paint()
+        ..shader = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: colors,
-        ),
-      ),
-      child: Center(
-        child: Container(
-          width: size * 0.46,
-          height: size * 0.46,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.75),
-              width: size * 0.045,
-            ),
-          ),
-          child: Center(
-            child: Container(
-              width: size * 0.12,
-              height: size * 0.12,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white,
-              ),
-            ),
-          ),
-        ),
-      ),
+        ).createShader(rect),
+    );
+    final s = size.width;
+    final line = s * 0.045;
+    canvas.drawCircle(
+      rect.center,
+      s * 0.23 - line / 2, // the line sits inside the ring's edge
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = line
+        ..color = const Color(0xBFFFFFFF),
+    );
+    canvas.drawCircle(
+      rect.center,
+      s * 0.06,
+      Paint()..color = const Color(0xFFFFFFFF),
     );
   }
+
+  @override
+  bool shouldRepaint(_CoverPainter old) =>
+      old.colors != colors || old.radius != radius; // palettes are constants
 }
