@@ -121,7 +121,9 @@ class MixCard extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'YOUR ${mix.part.label.toUpperCase()} MIX',
+                        mix.kind == MixKind.now
+                            ? 'YOUR ${mix.part.label.toUpperCase()} MIX'
+                            : 'YOUR MIX · ${mix.kind.label.toUpperCase()}',
                         style: t.labelSmall?.copyWith(color: c.textSecondary),
                       ),
                       const SizedBox(height: 3),

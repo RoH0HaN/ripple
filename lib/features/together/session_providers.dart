@@ -37,6 +37,10 @@ class TogetherSession {
   final PeerLink link;
   final SyncEngine sync;
 
+  /// Host: started again by itself after the connection was lost, waiting
+  /// for the partner's phone to come back.
+  bool again = false;
+
   /// Partner: offers "Add to Up Next?" when a song is tapped.
   PlayIntercept? _intercept;
   RippleAudioHandler? _handler;
@@ -168,13 +172,120 @@ class TogetherController extends Notifier<TogetherSession?> {
     handler.interceptPlay = intercept;
   }
 
-  /// Start a session and wait for the partner.
-  Future<void> start() => _open(host: true);
+  /// Start a session and wait for the partner. If they are waiting for you
+  /// already (they tapped first), join them instead: two phones both
+  /// waiting would wait forever.
+  Future<void> start() {
+    _restarts = 2;
+    final doc = ref.read(sessionDocProvider).value;
+    final me = ref.read(authUserProvider).value?.uid;
+    final created = doc?['createdAt'];
+    final waiting =
+        doc != null &&
+        doc['host'] != me &&
+        doc['offer'] != null &&
+        doc['answer'] == null &&
+        created is Timestamp &&
+        DateTime.now().difference(created.toDate()) <
+            const Duration(minutes: 10);
+    if (waiting) debugPrint('Together: they are waiting already: joining');
+    return _open(host: !waiting);
+  }
 
   /// Join the session the partner started.
-  Future<void> join() => _open(host: false);
+  Future<void> join() {
+    _restarts = 2;
+    return _open(host: false);
+  }
 
-  Future<void> _open({required bool host}) async {
+  int _restarts = 0; // host: automatic new starts left
+  int _turn = 0; // goes up with every start, join and leave
+
+  /// Listens for what the connection itself can't solve.
+  void _watch(TogetherSession session) {
+    final link = session.link;
+    DateTime? connectedAt;
+    link.onPartnerLeft = () => unawaited(_partnerLeft(session));
+    link.onNewSession = () {
+      if (!identical(state, session)) return;
+      // Playing your own music by now: don't take it away. (Try again joins.)
+      final playing = ref.read(audioHandlerProvider).mediaItem.value;
+      if (!link.isHost &&
+          link.status.value == LinkStatus.failed &&
+          playing != null &&
+          playing.extras?['remote'] != true) {
+        return;
+      }
+      unawaited(
+        _open(host: false, again: true).catchError((Object e) {
+          debugPrint('Together: joining their new session failed: $e');
+        }),
+      );
+    };
+    link.status.addListener(() {
+      if (link.status.value == LinkStatus.connected) {
+        connectedAt = DateTime.now();
+      }
+      if (link.status.value != LinkStatus.failed || !link.isHost) return;
+      // The host lost the partner for good: open a new session by itself.
+      // Their phone sees it and joins, also by itself. Not when the phones
+      // never found each other (trying again wouldn't help).
+      final since = connectedAt;
+      if (since == null) return;
+      if (DateTime.now().difference(since) > const Duration(seconds: 30)) {
+        _restarts = 2;
+      }
+      if (_restarts <= 0) return;
+      _restarts--;
+      // A moment first: they may just have left (that's said separately).
+      Future<void>.delayed(const Duration(seconds: 4), () async {
+        bool stillLost() =>
+            identical(state, session) && link.status.value == LinkStatus.failed;
+        if (!stillLost() || !await _online(link.pairId, stillLost)) return;
+        debugPrint('Together: lost the partner, starting again for them');
+        try {
+          await _open(host: true, again: true);
+        } catch (e) {
+          debugPrint('Together: starting again failed: $e');
+        }
+      });
+    });
+  }
+
+  /// Waits until this phone really has internet again (a new session made
+  /// without it couldn't be reached), for up to 5 minutes. false = no, or
+  /// not needed any more.
+  Future<bool> _online(String pairId, bool Function() needed) async {
+    final doc = FirebaseFirestore.instance.collection('sessions').doc(pairId);
+    final clock = Stopwatch()..start();
+    while (clock.elapsed < const Duration(minutes: 5)) {
+      try {
+        await doc
+            .get(const GetOptions(source: Source.server))
+            .timeout(const Duration(seconds: 8));
+        return needed();
+      } catch (_) {
+        await Future<void>.delayed(const Duration(seconds: 5));
+      }
+      if (!needed()) return false;
+    }
+    return false;
+  }
+
+  /// The partner tapped Leave: the session is over here too.
+  Future<void> _partnerLeft(TogetherSession session) async {
+    if (!identical(state, session)) return;
+    debugPrint('Together: the partner left');
+    final who = ref.read(pairingProvider).value?.partner.name.split(' ').first;
+    _turn++;
+    state = null;
+    await session.close(); // (their phone removes it from Firestore)
+    // A new session was started meanwhile: the music belongs to that one.
+    if (state == null) await _giveMusicBack(session);
+    SessionUi.toast?.call('${who ?? 'Your partner'} stopped listening');
+  }
+
+  Future<void> _open({required bool host, bool again = false}) async {
     // One shared-listening thing at a time.
     if (ref.read(jamProvider) != null) {
       throw StateError('Leave the Jam first');
@@ -184,22 +295,41 @@ class TogetherController extends Notifier<TogetherSession?> {
         'Together: closing the old session to ${host ? 'start' : 'join'} again',
       );
     }
-    await state?.close();
-    state = null;
+    final turn = ++_turn;
+    final old = state;
+    await old?.close();
+    if (turn != _turn) return; // left, or started again, meanwhile
     final session = await _newSession();
-    if (session == null) return;
+    if (turn != _turn) return;
+    if (session == null) {
+      state = null;
+      return;
+    }
+    session.again = again;
+    // Coming back by itself: "can control playback" stays as you set it.
+    if (again && host && old != null && old.link.isHost) {
+      session.sync.partnerCanControl.value = old.sync.partnerCanControl.value;
+    }
+    _watch(session);
     state = session;
+    ref.read(audioHandlerProvider).endSession = () async {
+      if (state != null) await leave();
+    };
     try {
       if (host) {
         // host() marks this phone as the host; then the engine starts and
         // sends the current song as soon as the partner connects.
         await session.link.host();
+        if (!identical(state, session)) return;
         await session.sync.start();
-        Push.sendInvite(); // wakes their phone even if Ripple is closed
+        // Wakes their phone even if Ripple is closed. (Not when this phone
+        // started again by itself: theirs joins by itself too.)
+        if (!again) Push.sendInvite();
       } else {
         // The engine listens first, so not a single piece of the song
         // arriving right after connecting is missed.
         await session.sync.start();
+        if (!identical(state, session)) return;
         _offerAdding(session);
         await session.link.join();
       }
@@ -215,6 +345,11 @@ class TogetherController extends Notifier<TogetherSession?> {
       debugPrint('Together: ${host ? 'start' : 'join'} failed: $e');
       await session.close();
       state = null;
+      if (again) {
+        // Nobody tapped anything, so say it, and don't leave their song on.
+        await _giveMusicBack(session);
+        SessionUi.toast?.call('The connection was lost');
+      }
       rethrow;
     }
   }
@@ -223,6 +358,8 @@ class TogetherController extends Notifier<TogetherSession?> {
   Future<void> leave() async {
     debugPrint('Together: Leave tapped');
     final session = state;
+    session?.link.sayBye(); // first of all: Ripple may be closing
+    _turn++;
     state = null;
     // Left before they joined: take back the invite on their phone.
     if (session != null &&
@@ -231,6 +368,10 @@ class TogetherController extends Notifier<TogetherSession?> {
       Push.cancelInvite();
     }
     await session?.close(endSession: true);
+    await _giveMusicBack(session);
+  }
+
+  Future<void> _giveMusicBack(TogetherSession? session) async {
     final handler = ref.read(audioHandlerProvider);
     if (session != null && session.link.isHost) {
       // The host keeps their queue, minus the songs the partner sent.

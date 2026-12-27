@@ -52,3 +52,19 @@ class Song {
     );
   }
 }
+
+/// The same songs, with the same details? (In any order.)
+bool sameSongs(List<Song> a, List<Song> b) {
+  if (a.length != b.length) return false;
+  final byId = {for (final s in a) s.id: s};
+  return b.every((s) {
+    final o = byId[s.id];
+    return o != null &&
+        o.title == s.title &&
+        o.artist == s.artist &&
+        o.album == s.album &&
+        o.albumId == s.albumId &&
+        o.duration == s.duration &&
+        o.path == s.path;
+  });
+}

@@ -10,6 +10,8 @@ import 'package:path_provider/path_provider.dart';
 import '../../library/data/artwork_source.dart';
 import '../../library/data/song.dart';
 import '../../player/audio_handler.dart';
+import '../../player/true_position.dart';
+import 'fine_sync.dart';
 import 'peer_link.dart';
 import 'shared_queue.dart';
 
@@ -159,6 +161,7 @@ class SyncEngine implements SharedQueueSource {
   bool get canAdd =>
       !link.isHost &&
       link.isOpen &&
+      link.status.value == LinkStatus.connected &&
       remoteQueue.value != null &&
       partnerCanControl.value;
 
@@ -196,6 +199,7 @@ class SyncEngine implements SharedQueueSource {
     } else {
       // Her buttons (app, notification, headphones) go to the host.
       handler.remote = _forwardToHost;
+      handler.stoppedHere.addListener(_onStoppedHere);
       link.status.addListener(_onPartnerStatus);
       // Your own Loop would replay the shared song at its end: off while
       // listening along (put back when you leave).
@@ -207,6 +211,8 @@ class SyncEngine implements SharedQueueSource {
   /// Partner: send a button press to the host. false = not sent, so the
   /// handler does it locally (not connected yet, or not allowed).
   bool _forwardToHost(String action, Duration? position) {
+    // The connection is gone for good: this phone's own buttons again.
+    if (link.status.value != LinkStatus.connected) return false;
     // Shuffle / repeat: only a host that understands them (v3: its queue
     // arrived); else they change this phone, like before.
     final mode = action.startsWith('shuffle') || action.startsWith('repeat_');
@@ -215,6 +221,12 @@ class SyncEngine implements SharedQueueSource {
         !partnerCanControl.value ||
         (!mode && _loadedKey == null)) {
       return false;
+    }
+    // Out of touch: a press would only arrive much later, all of them at
+    // once. Play, pause and seek work on this phone meanwhile; the rest
+    // does nothing until you're back.
+    if (link.reconnecting.value) {
+      return !const {'play', 'pause', 'seek'}.contains(action);
     }
     link.sendJson({
       't': 'cmd',
@@ -247,7 +259,7 @@ class SyncEngine implements SharedQueueSource {
       handler.player.positionDiscontinuityStream.listen((_) => _sendState()),
     );
     _heartbeat = Timer.periodic(
-      const Duration(seconds: 2),
+      const Duration(seconds: 1),
       (_) => _sendState(),
     );
     link.status.addListener(_onStatus);
@@ -409,7 +421,8 @@ class SyncEngine implements SharedQueueSource {
       if (art != null && art.length < 80000) 'art': base64Encode(art),
     });
     final reply = await answer.future.timeout(
-      const Duration(seconds: 8),
+      // (Out of touch: it's on its way as soon as you're back.)
+      Duration(seconds: link.reconnecting.value ? 60 : 8),
       onTimeout: () => 'none',
     );
     _log('adding "${song.title}": host says $reply');
@@ -562,7 +575,18 @@ class SyncEngine implements SharedQueueSource {
   }
 
   void _onPartnerStatus() {
-    if (link.status.value == LinkStatus.connected) _sayHello();
+    switch (link.status.value) {
+      case LinkStatus.connected:
+        handler.remote = _forwardToHost;
+        _sayHello();
+      case LinkStatus.failed:
+        // Lost for good: the song plays on, with this phone's own buttons.
+        if (handler.remote == _forwardToHost) handler.remote = null;
+        handler.setHostModes(null);
+        unawaited(_setSpeed(1.0));
+      default:
+        break;
+    }
   }
 
   void _onQueue(Map<String, dynamic> m) {
@@ -645,6 +669,16 @@ class SyncEngine implements SharedQueueSource {
     // Paused (and not already holding an earlier song): nothing to hold.
     // Already holding: keep holding, now for this song.
     if (!p.playing && _holdGen == null) return;
+    // Out of touch: waiting could take long. Play on; they join in when
+    // they're back.
+    if (link.reconnecting.value) {
+      _holdGen = null;
+      if (holding.value) {
+        holding.value = false;
+        unawaited(p.play());
+      }
+      return;
+    }
     _holdGen = gen;
     holding.value = true;
     _log('waiting for the partner before starting');
@@ -692,7 +726,7 @@ class SyncEngine implements SharedQueueSource {
           ? 'partner still getting the song: starting anyway'
           : 'partner is ready: starting together',
     );
-    unawaited(handler.player.play());
+    unawaited(handler.playHeld());
   }
 
   /// [initial]: the song already playing when the partner connects (they
@@ -951,17 +985,21 @@ class SyncEngine implements SharedQueueSource {
   }
 
   /// "I'm at this position, playing (or not), at this moment."
-  void _sendState() {
+  Future<void> _sendState() async {
     if (_disposed || !link.isOpen || !_partnerReady || _sentKey == null) return;
     // Still sending the next song.
     if (_keyOf(handler.mediaItem.value) != _sentKey) return;
     final p = handler.player;
+    final key = _sentKey;
+    final here = await TruePosition.of(p);
+    // (The song changed while asking: this isn't about it any more.)
+    if (_disposed || !link.isOpen || key != _sentKey || !_partnerReady) return;
     link.sendJson({
       't': 'state',
       'key': _sentKey,
-      'pos': p.position.inMilliseconds,
+      'pos': here.pos,
       'playing': p.playing,
-      'at': DateTime.now().millisecondsSinceEpoch,
+      'at': here.at,
       // v3: the host's shuffle and repeat, for her buttons.
       'shuf': p.shuffleModeEnabled,
       'rep': p.loopMode.name, // off / one / all
@@ -977,7 +1015,6 @@ class SyncEngine implements SharedQueueSource {
   int _rxSize = 0;
   int _rxGot = 0;
   String? _loadedKey;
-  DateTime _lastFix = DateTime(0);
 
   void _onJson(Map<String, dynamic> m) {
     switch (m['t']) {
@@ -1026,7 +1063,7 @@ class SyncEngine implements SharedQueueSource {
           answer.complete(m['t'] == 'have');
         }
       case 'gap':
-        if (link.isHost) gapMs.value = (m['ms'] as num?)?.toInt();
+        if (link.isHost) _heardGap((m['ms'] as num?)?.toInt(), m['off']);
       case 'cmd':
         if (link.isHost && partnerCanControl.value) _runCommand(m);
       case 'control':
@@ -1046,7 +1083,12 @@ class SyncEngine implements SharedQueueSource {
       case 'addNeed':
       case 'addNo':
         final answer = _addAnswer;
-        if (!link.isHost && answer != null && !answer.isCompleted) {
+        // (A late answer about an earlier song isn't about this one.)
+        final id = m['id'];
+        if (!link.isHost &&
+            answer != null &&
+            !answer.isCompleted &&
+            (id == null || id == _addId)) {
           answer.complete('${m['t']}');
         }
       case 'hello':
@@ -1058,6 +1100,21 @@ class SyncEngine implements SharedQueueSource {
           unawaited(_sendQueue());
         }
     }
+  }
+
+  /// Host: how far off the other phone says it is.
+  void _heardGap(int? ms, Object? theirOff) {
+    gapMs.value = ms;
+    if (ms == null ||
+        DateTime.now().difference(_lastSyncLog) < const Duration(seconds: 5)) {
+      return;
+    }
+    _lastSyncLog = DateTime.now();
+    _log(
+      'the other phone is ${ms.abs()} ms ${ms >= 0 ? 'ahead' : 'behind'} '
+      '(round trip ${link.rttMs.value ?? '?'} ms; sound against estimate: '
+      'here ${TruePosition.lastOff}, there ${theirOff ?? '?'} ms)',
+    );
   }
 
   /// Host: do what the partner pressed. The normal state messages then
@@ -1386,7 +1443,15 @@ class SyncEngine implements SharedQueueSource {
         },
       ));
     }
+    _lastState = m;
     if (m['key'] != _loadedKey) return;
+    // Stopped on this phone (headphones pulled out, a call…): stay quiet.
+    if (handler.stoppedHere.value) {
+      _fine.reset();
+      return;
+    }
+    // Starting right now: that looks at the newest message by itself.
+    if (_starting) return;
     final p = handler.player;
     final pos = (m['pos'] as num?)?.toInt() ?? 0;
     final playing = m['playing'] == true;
@@ -1402,79 +1467,231 @@ class SyncEngine implements SharedQueueSource {
       if ((p.position.inMilliseconds - target).abs() > 150) {
         await p.seek(Duration(milliseconds: target));
       }
-      _gaps.clear();
+      _fine.reset();
       gapMs.value = 0;
       link.sendJson({'t': 'gap', 'ms': 0});
       return;
     }
 
     if (!p.playing) {
-      // Start a little ahead: seeking and starting take ~150 ms.
-      await _setSpeed(1.0);
-      final took = Stopwatch()..start();
-      await p.seek(Duration(milliseconds: target + _startLeadMs));
-      if (took.elapsedMilliseconds > 250) {
-        // A song just loaded can take a while to seek the first time: the
-        // host has moved on meanwhile, so aim again from right now.
-        final now = pos + (link.partnerNow() - at) + _startLeadMs;
-        await p.seek(Duration(milliseconds: now));
-        _log(
-          'starting: the first seek took ${took.elapsedMilliseconds} ms, aimed again',
-        );
-      }
-      unawaited(p.play()); // completes only when playback stops
-      _lastFix = DateTime.now();
-      _gaps.clear();
+      await _startAlong();
       return;
     }
 
-    // Right after a seek the position reading is unreliable: skip it.
-    if (DateTime.now().difference(_lastFix) <
-        const Duration(milliseconds: 1500)) {
+    // The host jumped (a seek), or this phone had a hiccup: follow at once.
+    _fine.heard(pos, at);
+    final rough = p.position.inMilliseconds - target;
+    if (rough.abs() > 800) {
+      if (DateTime.now().isAfter(_quietUntil)) await _jump(rough);
       return;
     }
-
-    // Median of the last 3 readings, so one noisy reading changes nothing.
-    _gaps.add(p.position.inMilliseconds - target);
-    if (_gaps.length > 3) _gaps.removeAt(0);
-    final sorted = [..._gaps]..sort();
-    final gap = sorted[sorted.length ~/ 2];
-    gapMs.value = gap;
-    link.sendJson({'t': 'gap', 'ms': gap});
-    if (DateTime.now().difference(_lastSyncLog) > const Duration(seconds: 15)) {
-      _lastSyncLog = DateTime.now();
-      _log(
-        'sync: ${gap.abs()} ms ${gap >= 0 ? 'ahead of' : 'behind'} the host '
-        '(round trip ${link.rttMs.value ?? '?'} ms, clock offset ${link.clockOffsetMs} ms)',
-      );
-    }
-
-    if (gap.abs() > 800) {
-      // Way off (her phone was busy, a hiccup…): jump once.
-      _log(
-        gap.abs() > 5000
-            ? 'sync: the host jumped ${(gap.abs() / 1000).round()} s (a seek or a new song), following'
-            : 'sync: ${gap.abs()} ms ${gap > 0 ? 'ahead' : 'behind'}, jumping to catch up',
-      );
-      _lastFix = DateTime.now();
-      _gaps.clear();
-      await _setSpeed(1.0);
-      await p.seek(Duration(milliseconds: target + 60));
-    } else if (gap.abs() > 30) {
-      // Ahead (gap > 0) → a little slower; behind → a little faster.
-      // 120 ms off → 4 %, which closes the gap in ~3 s without a sound.
-      await _setSpeed(1.0 - (gap / 3000).clamp(-0.04, 0.04));
-    } else {
-      await _setSpeed(1.0);
+    // Small differences: measured exactly, then closed without a sound.
+    if (!_catchingUp && DateTime.now().isAfter(_quietUntil)) {
+      await _fineTune();
     }
   }
 
-  final _gaps = <int>[];
+  Map<String, dynamic>? _lastState; // the host's newest "I'm at…"
+  bool _starting = false;
+
+  /// How far ahead to aim when starting: seeking, and the sound coming on,
+  /// take a moment, and how long differs per phone. It begins with a fair
+  /// guess; every start then shows how far off it was, so the next one
+  /// lands closer.
+  static int _startLead = _startLeadMs;
+  bool _judgeStart = false; // the first reading after a start tells
+
+  /// Where the host is right now (plus the lead), or null if there's
+  /// nothing to start: it paused meanwhile, the song changed, or you left.
+  int? _aim() {
+    final m = _lastState;
+    if (_disposed ||
+        m == null ||
+        m['key'] != _loadedKey ||
+        m['playing'] != true ||
+        handler.stoppedHere.value) {
+      return null;
+    }
+    final pos = (m['pos'] as num?)?.toInt() ?? 0;
+    final at = (m['at'] as num?)?.toInt() ?? 0;
+    return pos + (link.partnerNow() - at) + _startLead;
+  }
+
+  /// Start playing where the host is. One start at a time: the host says
+  /// "playing" twice when a song starts, and two starts at once got in each
+  /// other's way.
+  Future<void> _startAlong() async {
+    if (_starting) return;
+    _starting = true;
+    try {
+      // A new song (or a pause and play) can come in while this one is
+      // still being found: then once more, for that one.
+      for (var tries = 0; tries < 3; tries++) {
+        if (_aim() == null || await _startOnce()) return;
+      }
+    } catch (e) {
+      _log('starting failed: $e');
+    } finally {
+      _starting = false;
+      // The host paused during the start: so does this phone, at once.
+      final m = _lastState;
+      if (!_disposed &&
+          m != null &&
+          m['playing'] != true &&
+          handler.player.playing) {
+        unawaited(_applyState(m));
+      }
+    }
+  }
+
+  /// true = it plays.
+  Future<bool> _startOnce() async {
+    final p = handler.player;
+    final key = _loadedKey;
+    await _setSpeed(1.0);
+    final first = _aim();
+    if (first == null) return false;
+    final took = Stopwatch()..start();
+    await p.seek(Duration(milliseconds: first));
+    final ms = took.elapsedMilliseconds;
+    var now = _aim();
+    if (now == null || key != _loadedKey) return false;
+    // A song just loaded can take a while to seek the first time, and the
+    // host has moved on meanwhile (or jumped): aim again from right now.
+    final again = ms > 250 || (now - first - ms).abs() > 300;
+    if (again) {
+      await p.seek(Duration(milliseconds: now));
+      now = _aim();
+      if (now == null || key != _loadedKey) return false;
+    }
+    _log(
+      'starting: the first seek took $ms ms'
+      '${again ? ', aimed again' : ''} (aiming $_startLead ms ahead)',
+    );
+    _quiet(3000);
+    await handler.startClean(() {
+      final aim = _aim();
+      return aim == null || key != _loadedKey
+          ? null
+          : Duration(milliseconds: aim);
+    });
+    if (_disposed) return true;
+    _quiet(1200); // the sound is still coming on
+    _fine.reset();
+    _judgeStart = true;
+    return p.playing; // (not if the next song came in meanwhile)
+  }
+
+  /// Stopped on this phone, or brought back in.
+  void _onStoppedHere() {
+    if (_disposed || link.status.value != LinkStatus.connected) return;
+    final stopped = handler.stoppedHere.value;
+    _log(
+      stopped ? 'the music was stopped on this phone' : 'back in with the host',
+    );
+    final m = _lastState;
+    if (!stopped && m != null) unawaited(_applyState(m));
+  }
+
+  final _fine = FineSync();
   DateTime _lastSyncLog = DateTime(0);
+  DateTime _quietUntil = DateTime(0); // measuring makes no sense until then
+  void _quiet(int ms) =>
+      _quietUntil = DateTime.now().add(Duration(milliseconds: ms));
+
+  /// Far off: go to where the host is, once.
+  Future<void> _jump(int gap) async {
+    _log(
+      gap.abs() > 5000
+          ? 'sync: the host jumped ${(gap.abs() / 1000).round()} s (a seek or a new song), following'
+          : 'sync: ${gap.abs()} ms ${gap > 0 ? 'ahead' : 'behind'}, jumping to catch up',
+    );
+    _quiet(1500);
+    _judgeStart = false;
+    await _setSpeed(1.0);
+    final aim = _aim();
+    if (aim == null) return;
+    // (No starting up this time: only the seek itself takes a moment.)
+    await handler.player.seek(Duration(milliseconds: aim - _startLead + 60));
+    _quiet(1200);
+  }
+
+  bool _measuring = false;
+
+  /// Measure how far off this phone really is, and close the gap by playing
+  /// a tiny bit faster or slower for a moment.
+  Future<void> _fineTune() async {
+    if (_measuring) return;
+    _measuring = true;
+    try {
+      final p = handler.player;
+      final key = _loadedKey;
+      final gaps = <int>[];
+      for (var i = 0; i < 3; i++) {
+        if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 40));
+        final here = await TruePosition.of(p);
+        final host = _fine.hostAt(here.at + link.clockOffsetMs);
+        if (_disposed ||
+            host == null ||
+            !p.playing ||
+            _starting ||
+            _catchingUp ||
+            key != _loadedKey ||
+            _lastState?['playing'] != true ||
+            handler.stoppedHere.value ||
+            DateTime.now().isBefore(_quietUntil)) {
+          return;
+        }
+        gaps.add(here.pos - host);
+      }
+      final gap = FineSync.median(gaps);
+      gapMs.value = gap;
+      link.sendJson({'t': 'gap', 'ms': gap, 'off': TruePosition.lastOff});
+      if (_judgeStart) {
+        _judgeStart = false;
+        if (gap.abs() < 600) {
+          _startLead = (_startLead - gap * 0.6).round().clamp(0, 500);
+          _log(
+            'that start was ${gap.abs()} ms ${gap >= 0 ? 'ahead' : 'behind'}: '
+            'next time $_startLead ms ahead',
+          );
+        }
+      }
+      if (DateTime.now().difference(_lastSyncLog) >
+          const Duration(seconds: 10)) {
+        _lastSyncLog = DateTime.now();
+        _log(
+          'sync: ${gap.abs()} ms ${gap >= 0 ? 'ahead of' : 'behind'} the host '
+          '(round trip ${link.rttMs.value ?? '?'} ms, clock offset ${link.clockOffsetMs} ms)',
+        );
+      }
+      if (gap.abs() > FineSync.tooFar) {
+        await _jump(gap);
+        return;
+      }
+      final fix = _fine.correction(gap);
+      if (fix == null) return;
+      _catchingUp = true;
+      await _setSpeed(fix.speed);
+      _catchUp = Timer(fix.time, () {
+        _quiet(1500); // let it settle, then measure again
+        unawaited(_setSpeed(1.0));
+      });
+    } finally {
+      _measuring = false;
+    }
+  }
+
+  bool _catchingUp = false; // playing a bit faster or slower right now
+  Timer? _catchUp;
   double _speed = 1.0;
 
   Future<void> _setSpeed(double speed) async {
-    if ((speed - _speed).abs() < 0.002) return;
+    if (speed == 1.0) {
+      _catchUp?.cancel();
+      _catchingUp = false;
+    }
+    if (speed == _speed) return;
     _speed = speed;
     await handler.player.setSpeed(speed);
   }
@@ -1495,6 +1712,8 @@ class SyncEngine implements SharedQueueSource {
 
   Future<void> dispose() async {
     _disposed = true;
+    _catchUp?.cancel();
+    handler.stoppedHere.removeListener(_onStoppedHere);
     if (handler.remote == _forwardToHost) {
       handler.remote = null;
       handler.setHostModes(null); // her own buttons again

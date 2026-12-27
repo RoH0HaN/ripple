@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
     show GlassProgressIndicator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/widgets/close_when_gone.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
@@ -27,7 +28,10 @@ class LyricsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final item = ref.watch(currentItemProvider).value;
     final id = ref.watch(currentSongIdProvider);
-    if (item == null) return const Scaffold();
+    if (item == null) {
+      final player = ref.read(audioHandlerProvider);
+      return CloseWhenGone(gone: () => player.mediaItem.value == null);
+    }
 
     return Scaffold(
       body: GlowBackground(

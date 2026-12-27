@@ -42,7 +42,9 @@ class MiniPlayer extends ConsumerWidget {
     final art = inline ? 32.0 : (accessory ? 38.0 : 44.0);
 
     // In someone else's Jam the host runs the music: buttons are off.
-    final locked = ref.watch(jamControlsLockedProvider) != null;
+    // (Except Play, when the music was stopped on this phone only.)
+    final stopped = ref.watch(stoppedHereProvider);
+    final locked = ref.watch(jamControlsLockedProvider) != null && !stopped;
     Widget control(IconData icon, VoidCallback onTap, {double size = 22}) =>
         GestureDetector(
           behavior: HitTestBehavior.opaque,

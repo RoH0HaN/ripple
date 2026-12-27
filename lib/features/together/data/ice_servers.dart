@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -35,8 +36,23 @@ Future<Map<String, dynamic>> iceConfiguration({bool useRelay = true}) async {
   };
 }
 
+/// Fetches the relay password before it's needed (the Together tab opened,
+/// an invite came in), so connecting doesn't have to wait for it.
+void prepareRelay() => unawaited(_turnServers());
+
+Future<List<Map<String, dynamic>>?>? _fetching;
+
 Future<List<Map<String, dynamic>>?> _turnServers() async {
   if (_cached != null && DateTime.now().isBefore(_cachedUntil)) return _cached;
+  // Being fetched already: wait for that one.
+  try {
+    return await (_fetching ??= _fetchTurnServers());
+  } finally {
+    _fetching = null;
+  }
+}
+
+Future<List<Map<String, dynamic>>?> _fetchTurnServers() async {
   try {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return null;

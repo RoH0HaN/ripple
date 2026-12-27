@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import 'fine_sync.dart';
 import 'ice_servers.dart';
 import 'peer_link.dart' show LinkStatus;
 
@@ -69,9 +70,8 @@ class JamLink {
 
   /// The partner's clock minus ours, in ms (from the pings). Lets both
   /// phones agree on "now" to within a few milliseconds.
-  int get clockOffsetMs => _clockOffset;
-  int _clockOffset = 0;
-  final _recent = <(int rtt, int offset)>[]; // the last 5 minutes
+  int get clockOffsetMs => _clock.value;
+  final _clock = ClockOffset();
 
   /// Messages for the sync engine (everything except ping / pong).
   void Function(Map<String, dynamic> message)? onJson;
@@ -114,7 +114,12 @@ class JamLink {
   Future<void> host() async {
     _isHost = true;
     status.value = LinkStatus.waiting;
-    await _clearOldCandidates();
+    final took = Stopwatch()..start();
+    // Done meanwhile; must be over before this phone writes its own.
+    Object? clearError;
+    final cleared = _clearOldCandidates().catchError((Object e) {
+      clearError = e;
+    });
 
     final pc = await _createPc(isHost: true);
     // The host creates the lanes; the partner receives them (onDataChannel).
@@ -124,6 +129,9 @@ class JamLink {
     _attach(await pc.createDataChannel('ripple-files', _lane()));
 
     final offer = await pc.createOffer();
+    await cleared;
+    if (clearError != null) throw clearError!;
+    _stopIfClosed();
     await pc.setLocalDescription(offer);
     // merge: a Jam guest's name and photo are already in this document.
     await _doc.set({
@@ -134,6 +142,8 @@ class JamLink {
       'answerRev': null,
       'createdAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+
+    _log('ready to be joined after ${took.elapsedMilliseconds} ms');
 
     // Wait for answers (the first one, and one after each repair)…
     _subs.add(
@@ -236,6 +246,8 @@ class JamLink {
         if (rev <= _rev || newOffer is! Map) return;
         _rev = rev;
         _log('the host is repairing the connection');
+        // It's still there: give it time again.
+        if (reconnecting.value) _lostTouch(Duration.zero);
         try {
           await _answer(pc, newOffer);
         } catch (e) {
@@ -264,6 +276,11 @@ class JamLink {
 
   // ------------------------------------------------------------ shared
 
+  /// Hung up while this was still getting going: go no further.
+  void _stopIfClosed() {
+    if (_closed) throw StateError('Left meanwhile');
+  }
+
   Future<RTCPeerConnection> _createPc({required bool isHost}) async {
     // With the relay: STUN + TURN. Without (Jam, or long-distance off):
     // STUN only, so phones connect directly, on the same Wi-Fi or over the
@@ -271,6 +288,10 @@ class JamLink {
     final pc = await createPeerConnection(
       await iceConfiguration(useRelay: useRelay),
     );
+    if (_closed) {
+      await pc.close();
+      _stopIfClosed();
+    }
     _pc = pc;
     final mine = _doc.collection(isHost ? 'hostCandidates' : 'guestCandidates');
 
@@ -314,7 +335,8 @@ class JamLink {
   }
 
   /// Out of touch: wait [grace], then the host repairs. The partner waits
-  /// for the host's repairs; if none works within 60 s, it gives up too.
+  /// for the host's repairs. Hearing of none for 30 s, it gives up: their
+  /// Ripple was probably closed.
   void _lostTouch(Duration grace) {
     if (!reconnecting.value) {
       reconnecting.value = true;
@@ -326,7 +348,7 @@ class JamLink {
         if (!_closed && reconnecting.value) _repair();
       });
     } else {
-      _graceTimer = Timer(const Duration(seconds: 60), () {
+      _graceTimer = Timer(const Duration(seconds: 30), () {
         if (!_closed && reconnecting.value) _fail();
       });
     }
@@ -447,25 +469,16 @@ class JamLink {
     }
   }
 
-  /// The offset from the fastest round trip of the last 5 minutes (one a
-  /// second): the faster the trip, the less one direction was held up more
-  /// than the other. Songs being sent, or a slow network for a while, can't
-  /// pull the clock off; phone clocks drift far too little to matter in
-  /// 5 minutes. (The same as Listen Together's.)
   void _updateOffset(int rtt, int offset) {
-    _recent.add((rtt, offset));
-    if (_recent.length > 300) _recent.removeAt(0);
-    var best = _recent.first;
-    for (final r in _recent) {
-      if (r.$1 < best.$1) best = r;
+    if (_clock.add(rtt, offset)) {
+      _log('a phone\'s clock was changed: measuring it again');
     }
-    _clockOffset = best.$2;
   }
 
   static int _now() => DateTime.now().millisecondsSinceEpoch;
 
   /// The partner's clock, right now (ms since 1970).
-  int partnerNow() => _now() + _clockOffset;
+  int partnerNow() => _now() + _clock.value;
 
   static bool _open(RTCDataChannel? dc) =>
       dc?.state == RTCDataChannelState.RTCDataChannelOpen;
@@ -528,27 +541,34 @@ class JamLink {
     return true;
   }
 
-  /// Measures the delay once a second (shown as "Connected · 42 ms").
+  /// Measures the delay once a second (shown as "Connected · 42 ms"). A few
+  /// quick ones first, so the clocks agree before the first song starts.
   void _startPing() {
     _ping?.cancel();
-    _send({'t': 'ping', 'at': _now()});
-    _ping = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) => _send({'t': 'ping', 'at': _now()}),
-    );
+    void ping() => _send({'t': 'ping', 'at': _now()});
+    ping();
+    var quick = 0;
+    _ping = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      ping();
+      if (++quick < 5) return;
+      _ping?.cancel();
+      _ping = Timer.periodic(const Duration(seconds: 1), (_) => ping());
+    });
   }
 
   /// The host clears addresses left over from an earlier session.
   Future<void> _clearOldCandidates() async {
-    for (final name in const ['hostCandidates', 'guestCandidates']) {
+    Future<void> clear(String name) async {
       final old = await _doc.collection(name).get();
-      if (old.docs.isEmpty) continue;
+      if (old.docs.isEmpty) return;
       final batch = db.batch();
       for (final d in old.docs) {
         batch.delete(d.reference);
       }
       await batch.commit();
     }
+
+    await Future.wait([clear('hostCandidates'), clear('guestCandidates')]);
   }
 
   /// Hangs up. [endSession] also removes the session for both phones.

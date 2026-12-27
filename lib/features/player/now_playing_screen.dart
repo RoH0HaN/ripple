@@ -10,6 +10,7 @@ import 'equalizer_screen.dart';
 import 'sleep_timer.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/database/database_provider.dart';
+import '../../core/widgets/close_when_gone.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/artwork_image.dart';
@@ -44,7 +45,10 @@ class NowPlayingScreen extends ConsumerWidget {
     final handler = ref.read(audioHandlerProvider);
     final item = ref.watch(currentItemProvider).value;
     final state = ref.watch(playbackStateProvider).value;
-    if (item == null) return const Scaffold();
+    if (item == null) {
+      final player = ref.read(audioHandlerProvider);
+      return CloseWhenGone(gone: () => player.mediaItem.value == null);
+    }
 
     final songId = item.extras?['songId'] as int?;
     final playing = state?.playing ?? false;
@@ -60,6 +64,8 @@ class NowPlayingScreen extends ConsumerWidget {
     // In someone else's Jam the host runs the music: controls are off.
     final jamHost = ref.watch(jamControlsLockedProvider);
     final locked = jamHost != null;
+    // (Except Play, when the music was stopped on this phone only.)
+    final stopped = ref.watch(stoppedHereProvider);
 
     return Scaffold(
       body: GlowBackground(
@@ -209,8 +215,8 @@ class NowPlayingScreen extends ConsumerWidget {
 
                 // ---- Controls
                 _Locked(
-                  locked: locked,
-                  note: locked
+                  locked: locked && !stopped,
+                  note: locked && !stopped
                       ? '$jamHost is playing the music for the Jam'
                       : null,
                   child: Padding(

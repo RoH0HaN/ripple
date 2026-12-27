@@ -22,7 +22,12 @@ import 'together_screen.dart';
   final transfer = s.sync.transfer.value;
   switch (s.link.status.value) {
     case LinkStatus.waiting:
-      return (text: 'Waiting for $partner…', color: amber);
+      return (
+        text: s.again
+            ? 'Waiting for $partner to come back…'
+            : 'Waiting for $partner…',
+        color: amber,
+      );
     case LinkStatus.connecting:
       return (text: 'Connecting…', color: amber);
     case LinkStatus.failed:
@@ -33,6 +38,9 @@ import 'together_screen.dart';
     case LinkStatus.idle:
       return (text: 'Not connected', color: c.textSecondary);
     case LinkStatus.connected:
+      if (s.link.reconnecting.value) {
+        return (text: 'Reconnecting…', color: amber);
+      }
       if (s.link.isHost && s.sync.holding.value) {
         // The new song waits for them, then starts on both phones at once.
         return (
@@ -76,6 +84,7 @@ class TogetherPill extends ConsumerWidget {
         child: AnimatedBuilder(
           animation: Listenable.merge([
             session.link.status,
+            session.link.reconnecting,
             session.sync.transfer,
             session.sync.holding,
           ]),

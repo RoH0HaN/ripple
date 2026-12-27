@@ -14,6 +14,8 @@
 
 # Background playback
 -keep class com.ryanheise.** { *; }
+# (The real position in the song: MainActivity.truePosition)
+-keep interface androidx.media3.common.Player { long getCurrentPosition(); }
 
 # In-app updates
 -keep class sk.fourq.otaupdate.** { *; }

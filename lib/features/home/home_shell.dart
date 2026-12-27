@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart'
+    show HapticFeedback, MethodChannel, SystemNavigator;
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -17,14 +18,20 @@ import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/ripple_waves.dart';
 import '../../core/widgets/surfaces.dart';
+import '../library/data/media_store_source.dart';
+import '../library/data/song.dart';
+import '../library/library_providers.dart';
 import '../library/library_screen.dart';
 import '../mix/habits.dart';
 import '../player/glow_providers.dart';
 import '../player/mini_player.dart';
 import '../player/player_providers.dart';
 import '../premium/premium_api.dart';
+import '../settings/settings_provider.dart';
 import '../settings/settings_screen.dart';
 import '../auth/auth_providers.dart';
+import '../together/data/ice_servers.dart' show prepareRelay;
+import '../together/data/peer_link.dart' show LinkStatus;
 import '../together/jam_providers.dart';
 import '../together/pairing_providers.dart';
 import '../together/session_providers.dart';
@@ -81,13 +88,113 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     // Opening Settings: show up-to-date Premium (it can change on the
     // partner's side, or run out).
     if (i == 2 && i != _tab) ref.invalidate(premiumStatusProvider);
+    if (i == 1) _prepareTogether();
     setState(() => _tab = i);
     _minimize.expand(); // you just tapped a tab: show them all
   }
 
+  /// Linked with someone, and long-distance mode is on: get what connecting
+  /// needs ready, so Start and Join are quicker.
+  void _prepareTogether() {
+    if (ref.read(pairingProvider).value == null) return;
+    if (ref.read(settingsProvider).longDistance) prepareRelay();
+  }
+
+  DateTime _checkedSongs = DateTime.now();
+
+  /// Back in Ripple: were songs added or removed meanwhile? Asks Android's
+  /// own list in the background, and only touches the library when something
+  /// really changed. (A fresh start reads it anyway.)
+  Future<void> _lookForNewSongs() async {
+    final now = DateTime.now();
+    if (now.difference(_checkedSongs) < const Duration(seconds: 10)) return;
+    // Not loaded yet, or not allowed to read the music.
+    final before = ref.read(songsProvider).value;
+    if (before == null ||
+        ref.read(mediaAccessProvider).value != MediaAccess.granted) {
+      return;
+    }
+    _checkedSongs = now;
+    try {
+      final hideShort = ref.read(settingsProvider).hideShortAudio;
+      final found = await MediaStoreSource.querySongs(
+        minDuration: hideShort ? const Duration(seconds: 30) : Duration.zero,
+      );
+      if (!mounted) return;
+      // Changed while asking (a rescan, or the short audio switch): that's
+      // newer than this.
+      if (!identical(ref.read(songsProvider).value, before) ||
+          ref.read(songsProvider).isLoading ||
+          sameSongs(found, before)) {
+        return;
+      }
+      debugPrint(
+        'Library: changed while away (${before.length} → ${found.length})',
+      );
+      ref.invalidate(songsProvider);
+    } catch (e) {
+      debugPrint('Library: looking for new songs failed: $e');
+    }
+  }
+
+  DateTime? _backAt; // back was pressed once on the Library
+
+  /// Back, with nothing open on top: first the Library (its search closes
+  /// first), and there a second press within 3 seconds leaves. Leaving is
+  /// like the Home button: the music, a session or a Jam carry on, and
+  /// Ripple is just as you left it when you come back.
+  void _back() {
+    if (_tab != 0) {
+      _select(0);
+      return;
+    }
+    if (ref.read(searchQueryProvider).isNotEmpty) {
+      ref.read(searchQueryProvider.notifier).set('');
+      FocusManager.instance.primaryFocus?.unfocus();
+      return;
+    }
+    final now = DateTime.now();
+    final last = _backAt;
+    if (last == null || now.difference(last) > const Duration(seconds: 3)) {
+      _backAt = now;
+      showToast(
+        context,
+        'Press back again to leave Ripple',
+        icon: RippleIcons.back,
+      );
+      return;
+    }
+    _backAt = null;
+    _stepAside();
+  }
+
+  static const _android = MethodChannel('ripple/media');
+
+  Future<void> _stepAside() async {
+    try {
+      if (await _android.invokeMethod<bool>('toBackground') ?? false) return;
+    } catch (e) {
+      debugPrint('Home: stepping aside failed: $e');
+    }
+    await SystemNavigator.pop(); // the usual way out
+  }
+
+  /// Listening along, and the music was stopped on this phone only.
+  void _onStoppedHere() {
+    if (!mounted || !_player.stoppedHere.value) return;
+    showToast(
+      context,
+      'Paused on this phone. Press play to join back in.',
+      icon: RippleIcons.pause,
+    );
+  }
+
+  late final _player = ref.read(audioHandlerProvider);
+
   @override
   void initState() {
     super.initState();
+    _player.stoppedHere.addListener(_onStoppedHere);
     InviteNotifications.onAction = _onInviteAction;
     // "Riya joined the Jam", "Riya added …"
     SessionUi.toast = (text) {
@@ -113,6 +220,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     // update too, at most every 6 hours.
     _lifecycle = AppLifecycleListener(
       onResume: () {
+        _lookForNewSongs();
         final now = DateTime.now();
         if (now.difference(_checkedUpdates) < const Duration(hours: 6)) return;
         if (ref.read(updaterProvider).busy) return;
@@ -134,6 +242,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   void dispose() {
     InviteNotifications.onAction = null;
+    _player.stoppedHere.removeListener(_onStoppedHere);
     _lifecycle.dispose();
     _minimize.dispose();
     super.dispose();
@@ -197,12 +306,20 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         return;
       }
       // Already joining from this phone? No invite needed.
-      if (ref.read(togetherProvider) != null) return;
+      // (Not when that session broke: then it's a new one, to be asked for,
+      // unless this phone joins it by itself.)
+      final session = ref.read(togetherProvider);
+      if (session != null &&
+          (session.link.status.value != LinkStatus.failed ||
+              session.link.rejoins)) {
+        return;
+      }
 
       final key =
           doc['createdAt'] ?? doc['offer']; // one notification per session
       if (key == _notifiedFor) return;
       _notifiedFor = key;
+      _prepareTogether();
       final name =
           ref.read(pairingProvider).value?.partner.name.split(' ').first ??
           'Your partner';
@@ -272,70 +389,76 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final hasSong = ref.watch(
       currentItemProvider.select((s) => s.value != null),
     );
-    return Scaffold(
-      body: Consumer(
-        // Only this small part rebuilds when the glows change.
-        builder: (context, ref, child) =>
-            GlowBackground(glows: ref.watch(appGlowsProvider), child: child!),
-        child: Stack(
-          children: [
-            // IndexedStack keeps every tab alive, so scroll position
-            // and search text survive switching tabs.
-            Positioned.fill(
-              // Every tab's scrolling tells the tab bar when to shrink.
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (n) {
-                  _minimize.handleNotification(n);
-                  return false;
-                },
-                child: IndexedStack(
-                  index: _tab,
-                  children: [
-                    for (final (i, page) in [
-                      LibraryScreen(onOpenTogether: () => _select(1)),
-                      const TogetherScreen(asTab: true),
-                      const SettingsScreen(),
-                    ].indexed)
-                      ActiveTab(active: i == _tab, child: page),
-                  ],
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: Scaffold(
+        body: Consumer(
+          // Only this small part rebuilds when the glows change.
+          builder: (context, ref, child) =>
+              GlowBackground(glows: ref.watch(appGlowsProvider), child: child!),
+          child: Stack(
+            children: [
+              // IndexedStack keeps every tab alive, so scroll position
+              // and search text survive switching tabs.
+              Positioned.fill(
+                // Every tab's scrolling tells the tab bar when to shrink.
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (n) {
+                    _minimize.handleNotification(n);
+                    return false;
+                  },
+                  child: IndexedStack(
+                    index: _tab,
+                    children: [
+                      for (final (i, page) in [
+                        LibraryScreen(onOpenTogether: () => _select(1)),
+                        const TogetherScreen(asTab: true),
+                        const SettingsScreen(),
+                      ].indexed)
+                        ActiveTab(active: i == _tab, child: page),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            // Content slides softly under the status bar…
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: EdgeFade.top(height: topInset + 8),
-            ),
-            // …and under the floating player + tab bar. It stops at the top
-            // of the mini-player, so the end of a list is never washed out.
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: EdgeFade.bottom(
-                height:
-                    ShellMetrics.miniPlayerBottom(context) +
-                    ShellMetrics.miniPlayerHeight +
-                    8,
+              // Content slides softly under the status bar…
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: EdgeFade.top(height: topInset + 8),
               ),
-            ),
-            // The tab bar carries the mini-player (iOS 26 "bottom accessory").
-            // It draws 20 px of empty space around its pill, so it sits
-            // 20 px lower to put the pill where the design has it.
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: ShellMetrics.tabBarBottom(context) - 20,
-              child: _TabBar(
-                index: _tab,
-                onSelect: _select,
-                minimize: _minimize,
-                hasSong: hasSong,
+              // …and under the floating player + tab bar. It stops at the top
+              // of the mini-player, so the end of a list is never washed out.
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: EdgeFade.bottom(
+                  height:
+                      ShellMetrics.miniPlayerBottom(context) +
+                      ShellMetrics.miniPlayerHeight +
+                      8,
+                ),
               ),
-            ),
-          ],
+              // The tab bar carries the mini-player (iOS 26 "bottom accessory").
+              // It draws 20 px of empty space around its pill, so it sits
+              // 20 px lower to put the pill where the design has it.
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: ShellMetrics.tabBarBottom(context) - 20,
+                child: _TabBar(
+                  index: _tab,
+                  onSelect: _select,
+                  minimize: _minimize,
+                  hasSong: hasSong,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

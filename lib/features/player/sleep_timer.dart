@@ -81,7 +81,7 @@ class SleepTimer extends Notifier<SleepTimerState> {
     _songId = h.mediaItem.value?.id;
     _lastLeft = const Duration(hours: 1);
     _position = h.player.positionStream.listen((Duration p) {
-      final d = h.player.duration;
+      final d = h.player.duration ?? h.mediaItem.value?.duration;
       if (d == null) return;
       _lastLeft = d - p;
       if (_lastLeft <= _fade) {

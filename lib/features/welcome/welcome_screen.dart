@@ -430,7 +430,6 @@ class _LastPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final t = Theme.of(context).textTheme;
     return LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(

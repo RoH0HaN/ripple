@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -39,6 +40,9 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "sdkInt" -> result.success(Build.VERSION.SDK_INT)
+                    // Back on the first screen: Ripple steps aside, like the
+                    // Home button. Nothing is closed.
+                    "toBackground" -> result.success(moveTaskToBack(true))
                     "querySongs" -> io.execute {
                         try {
                             val minMs = call.argument<Int>("minDurationMs") ?: 30_000
@@ -56,6 +60,14 @@ class MainActivity : AudioServiceActivity() {
                     }
                     else -> result.notImplemented()
                 }
+            }
+
+        // The exact place in the song, for playing on several phones at once
+        // (lib/features/player/true_position.dart).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ripple/position")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "now") result.success(truePosition(flutterEngine))
+                else result.notImplemented()
             }
 
         // Ripple's equalizer (lib/features/player/equalizer.dart). It sits on
@@ -111,6 +123,30 @@ class MainActivity : AudioServiceActivity() {
                     result.error("equalizer", t.message, null)
                 }
             }
+    }
+
+    /**
+     * Where the music really is, straight from the player inside just_audio
+     * (the plugin has no call for it). Found by name, so a future version
+     * that looks different simply gives null, and Dart uses its own estimate.
+     */
+    private fun truePosition(engine: FlutterEngine): Map<String, Long>? {
+        return try {
+            fun field(of: Any, name: String): Any? =
+                of.javaClass.getDeclaredField(name).run { isAccessible = true; get(of) }
+
+            @Suppress("UNCHECKED_CAST")
+            val type = Class.forName("com.ryanheise.just_audio.JustAudioPlugin")
+                as Class<out FlutterPlugin>
+            val plugin = engine.plugins.get(type) ?: return null
+            val players = field(field(plugin, "methodCallHandler")!!, "players") as Map<*, *>
+            val player = field(players.values.first()!!, "player") ?: return null
+            val now = Class.forName("androidx.media3.common.Player")
+                .getMethod("getCurrentPosition").invoke(player) as Long
+            mapOf("pos" to now, "at" to System.currentTimeMillis())
+        } catch (e: Throwable) {
+            null
+        }
     }
 
     /** Asks Android's MediaStore (its index of all media files) for music. */

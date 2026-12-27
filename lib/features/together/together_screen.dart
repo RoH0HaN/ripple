@@ -852,6 +852,7 @@ class _SessionCardState extends ConsumerState<_SessionCard> {
       return ListenableBuilder(
         listenable: Listenable.merge([
           link.status,
+          link.reconnecting,
           link.rttMs,
           sync.transfer,
           sync.holding,
@@ -879,6 +880,17 @@ class _SessionCardState extends ConsumerState<_SessionCard> {
               ? 'Play any song and $name will hear it too'
               : 'Waiting for $name\'s song…';
           final (title, subtitle, icon) = switch (link.status.value) {
+            LinkStatus.waiting when session.again => (
+              'Waiting for $name…',
+              'You lost touch. $name joins again as soon as their phone '
+                  'is back.',
+              RippleIcons.waiting,
+            ),
+            LinkStatus.connected when link.reconnecting.value => (
+              'Reconnecting…',
+              'You lost touch for a moment. The music keeps playing.',
+              RippleIcons.syncing,
+            ),
             LinkStatus.waiting => (
               'Waiting for $name…',
               'Ask them to open Together and tap Join',
@@ -893,6 +905,12 @@ class _SessionCardState extends ConsumerState<_SessionCard> {
               'Listening with $name',
               connectedLine + (rtt == null ? '' : '\nConnection $rtt ms'),
               RippleIcons.listening,
+            ),
+            LinkStatus.failed when link.wasConnected => (
+              'Lost touch with $name',
+              'Trying again by itself may take a moment. You can also tap '
+                  'Try again.',
+              RippleIcons.error,
             ),
             LinkStatus.failed => (
               'Couldn\'t connect',
@@ -913,7 +931,8 @@ class _SessionCardState extends ConsumerState<_SessionCard> {
                     RippleWaves(
                       running:
                           link.status.value == LinkStatus.waiting ||
-                          link.status.value == LinkStatus.connecting,
+                          link.status.value == LinkStatus.connecting ||
+                          link.reconnecting.value,
                       from: 18,
                       reach: 42,
                       count: 3,

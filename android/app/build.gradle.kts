@@ -75,6 +75,21 @@ android {
     }
 }
 
+// Releases are built for 64-bit ARM phones only (--target-platform
+// android-arm64), but the plugins (WebRTC, the QR scanner) still packed their
+// libraries for the other kinds of processor: 32 MB that could never run,
+// because Flutter and Ripple's own code aren't there for those.
+// Debug builds keep them, for emulators.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll(
+            "**/x86/**",
+            "**/x86_64/**",
+            "**/armeabi-v7a/**",
+        )
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

@@ -110,7 +110,7 @@ class JamStart {
   void _release(String why) {
     _reset();
     _log(why);
-    unawaited(handler.player.play());
+    unawaited(handler.playHeld());
     onChange();
   }
 

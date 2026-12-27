@@ -21,7 +21,11 @@ class Mix {
     required this.songs,
     required this.part,
     this.playlistId,
+    this.kind = MixKind.now,
+    this.counts = const {},
   });
+  final MixKind kind; // the one you picked
+  final Map<MixWhy, int> counts; // what it's made of
   final String slot; // which part of which day it's for
   final int round; // how often "New mix" was tapped
   final String name;
@@ -45,6 +49,42 @@ final mixProvider = AsyncNotifierProvider<MixNotifier, Mix?>(MixNotifier.new);
 
 class MixNotifier extends AsyncNotifier<Mix?> {
   static const _key = 'mix.now';
+  static const _recentKey = 'mix.recent';
+
+  /// The songs of the last mixes, the newest first: a new one tries to
+  /// bring others.
+  List<Set<int>>? _recent;
+
+  Future<List<Set<int>>> _readRecent() async {
+    final known = _recent;
+    if (known != null) return known;
+    var list = <Set<int>>[];
+    try {
+      final raw = await ref.read(databaseProvider).readValue(_recentKey);
+      if (raw != null && raw.isNotEmpty) {
+        list = [
+          for (final mix in (jsonDecode(raw) as List).whereType<List>())
+            mix.whereType<int>().toSet(),
+        ];
+      }
+    } catch (e) {
+      debugPrint('Mix: reading the earlier mixes failed: $e');
+    }
+    return _recent ??= list;
+  }
+
+  Future<void> _remember(Mix mix) async {
+    final list = _recent = [
+      {for (final s in mix.songs) s.id},
+      ...?_recent,
+    ].take(kMixRemember).toList();
+    await ref
+        .read(databaseProvider)
+        .writeValue(
+          _recentKey,
+          jsonEncode([for (final mix in list) mix.toList()]),
+        );
+  }
 
   @override
   Future<Mix?> build() async {
@@ -69,8 +109,10 @@ class MixNotifier extends AsyncNotifier<Mix?> {
     if (!ref.mounted) return null;
     if (kept != null && kept.slot == slotOf(now)) return kept;
     if (!enough) return null;
+    await _readRecent();
+    if (!ref.mounted) return null;
     final mix = _make(songs, now, round: 0, not: kept?.name);
-    if (mix != null) unawaited(_write(mix));
+    if (mix != null) unawaited(_write(mix).then((_) => _remember(mix)));
     return mix;
   }
 
@@ -79,40 +121,56 @@ class MixNotifier extends AsyncNotifier<Mix?> {
     DateTime now, {
     required int round,
     String? not,
+    MixKind kind = MixKind.now,
   }) {
     final day = now.difference(DateTime(2024)).inHours ~/ 6;
     final seed = day * 1000 + round * 37 + Random().nextInt(37);
-    final picked = buildMix(
+    final chosen = pickMix(
       songs: songs,
       habits: ref.read(habitsProvider).songs,
       favourites: {...?ref.read(favouriteIdsProvider).value},
       now: now,
       seed: seed,
+      kind: kind,
+      recent: _recent ?? const [],
     );
-    if (picked.isEmpty) return null;
+    if (chosen.isEmpty) return null;
+    final picked = [for (final (song, _) in chosen) song];
+    final counts = <MixWhy, int>{};
+    for (final (_, why) in chosen) {
+      counts[why] = (counts[why] ?? 0) + 1;
+    }
     return Mix(
       slot: slotOf(now),
       round: round,
-      name: nameMix(picked, now, seed, not: not),
+      name: nameMix(picked, now, seed, not: not, kind: kind),
       songs: picked,
       part: DayPart.at(now),
+      kind: kind,
+      counts: counts,
     );
   }
 
-  /// "New mix": other songs, and another name.
-  Future<void> another() async {
+  /// "New mix": other songs, and another name. With [kind]: another sort of
+  /// mix. false = there's too little to make that one from (yet).
+  Future<bool> another([MixKind? kind]) async {
     final old = state.value;
     final songs = ref.read(songsProvider).value;
-    if (songs == null) return;
+    if (songs == null) return false;
+    await _readRecent();
+    if (!ref.mounted) return false;
     final mix = _make(
       songs,
       DateTime.now(),
       round: (old?.round ?? 0) + 1,
       not: old?.name,
+      kind: kind ?? old?.kind ?? MixKind.now,
     );
-    if (mix == null) return;
+    if (mix == null) return false;
     state = AsyncData(mix);
     await _write(mix);
+    await _remember(mix);
+    return true;
   }
 
   /// Keeps it as a normal playlist, which never changes by itself.
@@ -129,6 +187,8 @@ class MixNotifier extends AsyncNotifier<Mix?> {
       songs: mix.songs,
       part: mix.part,
       playlistId: id,
+      kind: mix.kind,
+      counts: mix.counts,
     );
     // (Unless a new mix came in this very moment.)
     if (identical(state.value, mix)) state = AsyncData(saved);
@@ -139,6 +199,8 @@ class MixNotifier extends AsyncNotifier<Mix?> {
   /// Forget what was learned, and the mix with it.
   Future<void> startOver() async {
     await ref.read(databaseProvider).writeValue(_key, '');
+    await ref.read(databaseProvider).writeValue(_recentKey, '');
+    _recent = null;
     await ref.read(habitsProvider.notifier).forget();
     ref.invalidateSelf();
   }
@@ -153,6 +215,8 @@ class MixNotifier extends AsyncNotifier<Mix?> {
           'name': mix.name,
           'part': mix.part.name,
           'playlist': mix.playlistId,
+          'kind': mix.kind.name,
+          'counts': {for (final e in mix.counts.entries) e.key.name: e.value},
           'songs': [for (final s in mix.songs) s.id],
         }),
       );
@@ -173,6 +237,13 @@ class MixNotifier extends AsyncNotifier<Mix?> {
         name: j['name'] as String,
         part: DayPart.values.byName(j['part'] as String),
         playlistId: j['playlist'] as int?,
+        // (Not there in a mix made before Ripple 1.0.17.)
+        kind: MixKind.values.asNameMap()[j['kind']] ?? MixKind.now,
+        counts: {
+          if (j['counts'] case final Map<String, dynamic> counts)
+            for (final why in MixWhy.values)
+              if (counts[why.name] case final int n) why: n,
+        },
         songs: kept,
       );
     } catch (e) {

@@ -7,10 +7,12 @@ import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/ripple_icons.dart';
+import '../../core/widgets/surfaces.dart';
 import '../library/collection_screen.dart';
 import '../library/library_providers.dart';
 import '../library/playlist_screen.dart';
 import '../library/song_options_sheet.dart';
+import 'mix_logic.dart';
 import 'mix_providers.dart';
 import 'mix_widgets.dart';
 
@@ -51,9 +53,15 @@ class _MixScreenState extends ConsumerState<MixScreen> {
     showToast(context, 'Saved "$name" to your playlists');
   });
 
-  Future<void> _another() => _run(() async {
-    HapticFeedback.lightImpact();
-    await ref.read(mixProvider.notifier).another();
+  Future<void> _another([MixKind? kind]) => _run(() async {
+    if (kind == null) HapticFeedback.lightImpact();
+    final made = await ref.read(mixProvider.notifier).another(kind);
+    if (made || !mounted) return;
+    showToast(context, switch (kind) {
+      MixKind.missed => 'You haven\'t been away from any songs long enough',
+      MixKind.fresh => 'You already know nearly everything here',
+      _ => 'There are too few songs for that one yet',
+    }, icon: RippleIcons.sparkles);
   });
 
   void _menu() => showActionSheet(
@@ -90,10 +98,17 @@ class _MixScreenState extends ConsumerState<MixScreen> {
         id != null &&
         (ref.watch(playlistsProvider).value ?? const []).any((p) => p.id == id);
 
+    final about = switch (mix.kind) {
+      MixKind.now => 'Your ${mix.part.label} mix',
+      MixKind.loved => 'The songs you love most',
+      MixKind.missed => 'Loved, but not heard in a while',
+      MixKind.fresh => 'Songs you\'ve never really played',
+    };
+
     return CollectionScreen(
       coverSongId: mix.songs.first.id,
       title: mix.name,
-      subtitle: 'Your ${mix.part.label} mix · ${mix.songs.length} songs',
+      subtitle: '$about · ${mix.songs.length} songs',
       songs: mix.songs,
       cover: (size) =>
           MixCover(name: mix.name, songs: mix.songs, size: size, radius: 28),
@@ -108,7 +123,27 @@ class _MixScreenState extends ConsumerState<MixScreen> {
       ),
       below: Column(
         children: [
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
+          // Which mix? Tapping the one you're on makes no change.
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final kind in MixKind.values)
+                // (A chip fills its row unless it's told not to.)
+                IntrinsicWidth(
+                  child: FilterChipPill(
+                    label: kind.label,
+                    selected: kind == mix.kind,
+                    onTap: () {
+                      if (kind != mix.kind) _another(kind);
+                    },
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
@@ -136,7 +171,11 @@ class _MixScreenState extends ConsumerState<MixScreen> {
             saved
                 ? 'It\'s in your playlists now. Tap Saved to open it, where '
                       'you can rename it.'
-                : 'It changes by itself through the day. Save it to keep it.',
+                : [
+                    // What's in it, when it's made of several things.
+                    if (mix.counts.length > 1) '${mixRecipe(mix.counts)}.',
+                    'It changes by itself through the day. Save it to keep it.',
+                  ].join(' '),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: c.textSecondary),
           ),

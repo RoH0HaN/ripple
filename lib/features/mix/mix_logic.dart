@@ -128,15 +128,44 @@ Set<int> likedSongs(Map<int, SongHabit> habits, Iterable<int> favourites) => {
   ...favourites,
 };
 
+/// The mixes you can ask for.
+enum MixKind {
+  now('For now'),
+  loved('Most loved'),
+  missed('Missed'),
+  fresh('New to you');
+
+  const MixKind(this.label);
+  final String label;
+}
+
+/// Why a song is in the mix.
+enum MixWhy { loved, missed, fresh }
+
+/// Songs in "Missed" and "New to you" needed for one that's worth playing.
+const kMixFew = 5;
+
+/// How many earlier mixes a new one tries not to repeat.
+const kMixRemember = 4;
+
 /// Picks the songs, in playing order: mostly what you play (more so what
 /// you play at this time of day), some you loved but haven't heard for
-/// weeks, and a few you never played by artists you like.
-List<Song> buildMix({
+/// weeks, and a few you never played by artists you like. The other [kind]s
+/// are made of one of these alone.
+///
+/// [recent]: the songs of earlier mixes, the newest first. They come back
+/// less easily, so tomorrow's mix isn't today's again.
+///
+/// Empty when there's nothing (or, for "Missed" and "New to you", too
+/// little) to make it from.
+List<(Song, MixWhy)> pickMix({
   required List<Song> songs,
   required Map<int, SongHabit> habits,
   required Set<int> favourites,
   required DateTime now,
   required int seed,
+  MixKind kind = MixKind.now,
+  List<Set<int>> recent = const [],
 }) {
   final random = Random(seed);
   final part = DayPart.at(now);
@@ -157,37 +186,54 @@ List<Song> buildMix({
     artists[a] = (artists[a] ?? 0) + love;
   }
 
+  // In the last mix, or the ones before it: 1, 0.5, 0.33…, added up.
+  double seen(int id) {
+    var sum = 0.0;
+    for (final (i, mix) in recent.indexed) {
+      if (mix.contains(id)) sum += 1 / (i + 1);
+    }
+    return sum;
+  }
+
   final familiar = <(Song, double)>[];
   final forgotten = <(Song, double)>[];
   final fresh = <(Song, double)>[];
   final rest = <(Song, double)>[];
   for (final s in pool) {
     final h = habits[s.id] ?? const SongHabit();
+    final heart = favourites.contains(s.id);
     final luck = random.nextDouble();
     final annoying = log(1 + h.skips);
+    final again = seen(s.id);
     if (liked.contains(s.id)) {
       final all = h.parts.fold(0, (a, b) => a + b);
       final fits = all == 0 ? 0.25 : h.parts[part.index] / all;
       final ago = now.millisecondsSinceEpoch - h.lastPlayed;
       final justHeard =
           ago >= 0 && ago < const Duration(hours: 5).inMilliseconds;
-      final score =
-          log(1 + h.playsAt(now)) +
-          (favourites.contains(s.id) ? 0.8 : 0) +
-          fits * 0.9 +
-          luck -
-          annoying * 0.7 -
-          (justHeard ? 0.8 : 0);
+      final love = log(1 + h.playsAt(now)) + (heart ? 0.8 : 0);
+      final score = kind == MixKind.loved
+          // Your very own top songs: the time of day doesn't matter.
+          ? love * 1.5 + luck * 0.6 - annoying * 0.5 - again * 0.3
+          : love +
+                fits * 0.9 +
+                luck -
+                annoying * 0.7 -
+                again * 0.7 -
+                (justHeard ? 0.8 : 0);
       familiar.add((s, score));
-      if (ago > const Duration(days: 21).inMilliseconds) {
-        forgotten.add((s, luck + (favourites.contains(s.id) ? 0.5 : 0)));
+      if (h.lastPlayed > 0 && ago > const Duration(days: 21).inMilliseconds) {
+        forgotten.add((
+          s,
+          luck + (heart ? 0.5 : 0) + 0.3 * log(1 + h.plays) - again,
+        ));
       }
     } else if (h.skips < 2) {
       final love = artists[mainArtist(s).toLowerCase()] ?? 0;
       if (love > 0) {
-        fresh.add((s, log(1 + love) + luck * 1.5 - annoying));
+        fresh.add((s, log(1 + love) + luck * 1.5 - annoying - again * 1.5));
       } else {
-        rest.add((s, luck));
+        rest.add((s, luck - again));
       }
     }
   }
@@ -195,9 +241,9 @@ List<Song> buildMix({
     list.sort((a, b) => b.$2.compareTo(a.$2));
   }
 
-  final picked = <int, Song>{};
+  final picked = <int, (Song, MixWhy)>{};
   final perArtist = <String, int>{};
-  void take(List<(Song, double)> from, int upTo, {int most = 5}) {
+  void take(List<(Song, double)> from, MixWhy why, int upTo, {int most = 5}) {
     for (final (s, _) in from) {
       if (picked.length >= upTo) return;
       if (picked.containsKey(s.id)) continue;
@@ -205,31 +251,102 @@ List<Song> buildMix({
       final n = perArtist[a] ?? 0;
       if (a.isNotEmpty && n >= most) continue;
       perArtist[a] = n + 1;
-      picked[s.id] = s;
+      picked[s.id] = (s, why);
     }
   }
 
-  take(familiar, 15);
-  take(forgotten, picked.length + 4);
-  take(fresh, min(kMixSize, picked.length + 6));
-  take(familiar, kMixSize);
-  take(fresh, kMixSize);
-  // Few artists? Then more of each. A tiny library gets a few surprises.
-  take(familiar, kMixSize, most: kMixSize);
-  take(rest, 12, most: kMixSize);
+  switch (kind) {
+    case MixKind.now:
+      take(familiar, MixWhy.loved, 15);
+      take(forgotten, MixWhy.missed, picked.length + 4);
+      take(fresh, MixWhy.fresh, min(kMixSize, picked.length + 6));
+      take(familiar, MixWhy.loved, kMixSize);
+      take(fresh, MixWhy.fresh, kMixSize);
+      // Few artists? Then more of each. A tiny library gets a few surprises.
+      take(familiar, MixWhy.loved, kMixSize, most: kMixSize);
+      take(rest, MixWhy.fresh, 12, most: kMixSize);
+    case MixKind.loved:
+      take(familiar, MixWhy.loved, kMixSize, most: 6);
+      take(familiar, MixWhy.loved, kMixSize, most: kMixSize);
+    case MixKind.missed:
+      take(forgotten, MixWhy.missed, kMixSize, most: 6);
+      take(forgotten, MixWhy.missed, kMixSize, most: kMixSize);
+      if (picked.length < kMixFew) return const [];
+    case MixKind.fresh:
+      take(fresh, MixWhy.fresh, 18, most: 4);
+      // Some by artists you don't know yet, too.
+      take(rest, MixWhy.fresh, kMixSize, most: 2);
+      take(fresh, MixWhy.fresh, kMixSize, most: kMixSize);
+      if (picked.length < kMixFew) return const [];
+  }
+  return _inOrder(picked.values.toList(), random);
+}
 
-  // Starts with a favourite of yours; then mixed, with the same artist
-  // apart from each other where that's possible.
-  final left = picked.values.toList();
-  if (left.isEmpty) return const [];
-  final order = [left.removeAt(0)];
-  left.shuffle(random);
-  while (left.isNotEmpty) {
-    final last = mainArtist(order.last).toLowerCase();
-    final i = left.indexWhere((s) => mainArtist(s).toLowerCase() != last);
-    order.add(left.removeAt(i < 0 ? 0 : i));
+/// The playing order. Songs you know carry the others: it opens with a
+/// favourite, and the ones that are new to you are spread out in between,
+/// so there are never many strangers in a row. The same artist is kept
+/// apart from itself where that's possible.
+List<(Song, MixWhy)> _inOrder(List<(Song, MixWhy)> picked, Random random) {
+  if (picked.isEmpty) return const [];
+  final known = [
+    for (final p in picked)
+      if (p.$2 != MixWhy.fresh) p,
+  ];
+  final others = [
+    for (final p in picked)
+      if (p.$2 == MixWhy.fresh) p,
+  ];
+  final order = [known.isEmpty ? others.removeAt(0) : known.removeAt(0)];
+  known.shuffle(random);
+  others.shuffle(random);
+
+  final total = known.length + others.length;
+  final strangers = others.length;
+  var used = 0;
+  for (var i = 0; i < total; i++) {
+    // The next stranger is due once its even share of the mix has passed.
+    // (Never right after the first song.)
+    final due = used < strangers * i / total;
+    final from = others.isEmpty || (!due && known.isNotEmpty) ? known : others;
+    if (identical(from, others)) used++;
+    final last = mainArtist(order.last.$1).toLowerCase();
+    final at = from.indexWhere((p) => mainArtist(p.$1).toLowerCase() != last);
+    order.add(from.removeAt(at < 0 ? 0 : at));
   }
   return order;
+}
+
+/// Just the songs of the usual mix (see [pickMix]).
+List<Song> buildMix({
+  required List<Song> songs,
+  required Map<int, SongHabit> habits,
+  required Set<int> favourites,
+  required DateTime now,
+  required int seed,
+}) => [
+  for (final (song, _) in pickMix(
+    songs: songs,
+    habits: habits,
+    favourites: favourites,
+    now: now,
+    seed: seed,
+  ))
+    song,
+];
+
+/// "14 you love, 4 you haven't heard in a while and 7 new to you".
+String mixRecipe(Map<MixWhy, int> counts) {
+  final parts = [
+    for (final why in MixWhy.values)
+      if ((counts[why] ?? 0) > 0)
+        '${counts[why]} ${switch (why) {
+          MixWhy.loved => 'you love',
+          MixWhy.missed => 'you haven\'t heard in a while',
+          MixWhy.fresh => 'new to you',
+        }}',
+  ];
+  if (parts.length < 2) return parts.join();
+  return '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
 }
 
 // ---------------- The name ----------------
@@ -351,6 +468,30 @@ const _moods = <({List<String> words, List<String> names})>[
   ),
 ];
 
+const _byKind = {
+  MixKind.loved: [
+    'Worn-Out Favourites',
+    'Songs With Your Name On',
+    'Still Not Tired of These',
+    'The Good Stuff',
+    'Hearts All Over',
+  ],
+  MixKind.missed: [
+    'Found Under the Sofa',
+    'Hello Again, You',
+    'Long Time No Hear',
+    'Old Friends, Same Jokes',
+    'Dusty Little Gems',
+  ],
+  MixKind.fresh: [
+    'First Date Songs',
+    'Nice to Meet You',
+    'Tiny Adventures',
+    'Never Have I Ever Heard',
+    'Fresh Out of the Oven',
+  ],
+};
+
 const _byPart = {
   DayPart.morning: [
     'Sunshine & Toast',
@@ -389,8 +530,18 @@ String nameMix(
   DateTime now,
   int seed, {
   String? not, // the name it had: a new mix gets a new one
+  MixKind kind = MixKind.now,
 }) {
   final random = Random(seed);
+  // The special ones have names of their own.
+  final own = _byKind[kind];
+  if (own != null) {
+    final left = [
+      for (final n in own)
+        if (n != not) n,
+    ];
+    return left[random.nextInt(left.length)];
+  }
   final options = <String>[];
 
   final titles = [

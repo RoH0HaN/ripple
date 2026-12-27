@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:just_audio/just_audio.dart';
 
 import '../../core/database/app_database.dart';
@@ -44,6 +45,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> _init() async {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
+    _watchPhone(session);
 
     player.playbackEventStream.listen(
       (_) => _broadcastState(),
@@ -64,6 +66,25 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   // ---------------- Loading songs ----------------
+
+  /// A song for the player. MP3s only carry a rough map for jumping around
+  /// (about 100 steps), so by default a seek lands up to a second away from
+  /// where the player says it is: two phones "in sync" were not. This builds
+  /// an exact map while reading. Not for long files, where a far jump would
+  /// have to read everything before it. (Other formats are exact already.)
+  static AudioSource _source(Uri uri, Duration? length) {
+    final exact = length != null && length < longFile;
+    return ProgressiveAudioSource(
+      uri,
+      options: exact
+          ? const ProgressiveAudioSourceOptions(
+              androidExtractorOptions: AndroidExtractorOptions(
+                mp3Flags: AndroidExtractorOptions.flagMp3EnableIndexSeeking,
+              ),
+            )
+          : null,
+    );
+  }
 
   /// Play [songs] as the queue, starting at [index].
   /// Jam guest: tapping a song (or Play / Shuffle on a list) offers to add
@@ -146,7 +167,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     );
     await db.writeValue('last.index', '$index');
     await player.setAudioSources(
-      [for (final s in songs) AudioSource.uri(Uri.parse(s.uri))],
+      [for (final s in songs) _source(Uri.parse(s.uri), s.duration)],
       initialIndex: index,
       initialPosition: start,
       shuffleOrder: _order = _NextShuffleOrder(),
@@ -175,13 +196,66 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     queue.add([item]);
     mediaItem.add(item);
     await player.setAudioSources(
-      [AudioSource.file(path)],
+      [_source(Uri.file(path), duration)],
       initialIndex: 0,
       shuffleOrder: _order = _NextShuffleOrder(),
     );
   }
 
   // ---------------- Your own music, around a session ----------------
+
+  /// Leaves the session or Jam that's running (set by whichever it is).
+  Future<void> Function()? endSession;
+
+  /// Ripple was swiped away from the recent apps. Many phones stop it right
+  /// after, so say goodbye now: else the others wait for a phone that isn't
+  /// there any more.
+  @override
+  Future<void> onTaskRemoved() async {
+    await endSession?.call();
+    await super.onTaskRemoved();
+  }
+
+  /// Playing on several phones: start the way that keeps them together best.
+  /// Started from a pause, the sound can end up a little away from where the
+  /// player says it is, differently on each phone. After a seek WHILE it
+  /// plays, it's right. So: play without sound for a blink, seek to
+  /// [where], sound on. ([where] null = don't jump.)
+  Future<void> startClean(Duration? Function() where) async {
+    final turn = ++_cleanTurn;
+    final full = _fullVolume ??= player.volume;
+    try {
+      await player.setVolume(0);
+      unawaited(player.play()); // completes only when playback stops
+      // The play itself reaches Android a moment later.
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      if (turn == _cleanTurn && player.playing) {
+        final at = where();
+        if (at != null) {
+          await player.seek(at).timeout(const Duration(seconds: 1));
+        }
+      }
+    } catch (_) {
+      // Then it simply plays on from where it is.
+    } finally {
+      // (A newer start is under way: that one turns the sound on.)
+      if (turn == _cleanTurn) {
+        _fullVolume = null;
+        await player.setVolume(full);
+      }
+    }
+  }
+
+  int _cleanTurn = 0;
+  double? _fullVolume; // while it's silent: the volume to go back to
+
+  /// Host: a new song was held until everyone had it; start it now, from
+  /// its very beginning (it was audible for a moment before it was held).
+  Future<void> playHeld() {
+    final at = player.position;
+    final from = at < const Duration(milliseconds: 1500) ? Duration.zero : at;
+    return startClean(() => from);
+  }
 
   /// What this phone was playing before it joined someone else's session
   /// (Listen Together as the partner, or a Jam as a guest).
@@ -364,7 +438,10 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     // Remove + insert instead of moveAudioSource: these have clear,
     // list-like index rules, so the player always matches our list.
     await player.removeAudioSourceAt(from);
-    await player.insertAudioSource(to, AudioSource.uri(Uri.parse(moved.id)));
+    await player.insertAudioSource(
+      to,
+      _source(Uri.parse(moved.id), moved.duration),
+    );
     await _saveQueue();
   }
 
@@ -417,7 +494,10 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     queue.add([...queue.value]..insert(at, _toMediaItem(song)));
     // Next in the shuffled order too, when shuffle is on.
     _order.after = current;
-    await player.insertAudioSource(at, AudioSource.uri(Uri.parse(song.uri)));
+    await player.insertAudioSource(
+      at,
+      _source(Uri.parse(song.uri), song.duration),
+    );
     await _saveQueue();
   }
 
@@ -484,7 +564,7 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
       queue.add([item]);
       mediaItem.add(item);
       await player.setAudioSources(
-        [AudioSource.file(path)],
+        [_source(Uri.file(path), duration)],
         initialIndex: 0,
         shuffleOrder: _order = _NextShuffleOrder(),
       );
@@ -495,10 +575,10 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
       final (:at, :after) = _guestSlot();
       queue.add([...queue.value]..insert(at, item));
       _order.after = after;
-      await player.insertAudioSource(at, AudioSource.file(path));
+      await player.insertAudioSource(at, _source(Uri.file(path), duration));
     } else {
       queue.add([...queue.value, item]);
-      await player.addAudioSource(AudioSource.file(path));
+      await player.addAudioSource(_source(Uri.file(path), duration));
     }
     await _saveQueue();
   }
@@ -524,10 +604,13 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
       final (:at, :after) = _guestSlot();
       queue.add([...queue.value]..insert(at, item));
       _order.after = after;
-      await player.insertAudioSource(at, AudioSource.uri(Uri.parse(song.uri)));
+      await player.insertAudioSource(
+        at,
+        _source(Uri.parse(song.uri), song.duration),
+      );
     } else {
       queue.add([...queue.value, item]);
-      await player.addAudioSource(AudioSource.uri(Uri.parse(song.uri)));
+      await player.addAudioSource(_source(Uri.parse(song.uri), song.duration));
     }
     await _saveQueue();
   }
@@ -538,7 +621,48 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
   /// seek / next / previous go to the host phone instead of happening here
   /// (from the app, the notification, headphones…). The host's music then
   /// comes back in sync. Returns false when it couldn't send: act locally.
-  bool Function(String action, Duration? position)? remote;
+  bool Function(String action, Duration? position)? get remote => _remote;
+  bool Function(String action, Duration? position)? _remote;
+  set remote(bool Function(String action, Duration? position)? to) {
+    _remote = to;
+    if (to == null) _stoppedHere(false); // left: nothing to follow any more
+  }
+
+  /// Listening along with someone else's phone (Listen Together's partner,
+  /// a Jam guest), but the music was stopped on THIS phone: headphones
+  /// unplugged, a call, another app playing, or pause pressed when the host
+  /// keeps the controls. It stays quiet here, instead of the host's next
+  /// "I'm playing" starting it again (out loud, a moment after you pulled
+  /// out your headphones). Play brings it back in, where the host is by
+  /// then; after a call that happens by itself.
+  final stoppedHere = ValueNotifier<bool>(false);
+  bool _byCall = false;
+
+  bool get _following {
+    final extras = mediaItem.value?.extras;
+    return _remote != null &&
+        extras?['remote'] == true &&
+        extras?['jamPath'] == null;
+  }
+
+  void _stoppedHere(bool stopped, {bool byCall = false}) {
+    if (stopped == stoppedHere.value) return;
+    if (stopped && !_following) return;
+    _byCall = byCall;
+    stoppedHere.value = stopped;
+  }
+
+  void _watchPhone(AudioSession session) {
+    session.becomingNoisyEventStream.listen((_) => _stoppedHere(true));
+    session.interruptionEventStream.listen((e) {
+      if (e.type == AudioInterruptionType.duck) return; // only quieter
+      if (e.begin) {
+        _stoppedHere(true, byCall: e.type == AudioInterruptionType.pause);
+      } else if (_byCall && e.type == AudioInterruptionType.pause) {
+        _stoppedHere(false); // the call is over
+      }
+    });
+  }
 
   bool _forward(String action, [Duration? position]) =>
       remote?.call(action, position) ?? false;
@@ -549,14 +673,24 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
+    _stoppedHere(false); // (back in, if it was stopped on this phone)
     if (_forward('play')) return;
+    final hosting = onPlayPause != null;
     onPlayPause?.call(true);
+    if (hosting &&
+        !player.playing &&
+        player.processingState == ProcessingState.ready) {
+      final from = player.position;
+      await startClean(() => from);
+      return;
+    }
     await player.play();
   }
 
   @override
   Future<void> pause() async {
     if (_forward('pause')) return;
+    _stoppedHere(true); // listening along: only this phone, until play
     onPlayPause?.call(false);
     await player.pause();
   }

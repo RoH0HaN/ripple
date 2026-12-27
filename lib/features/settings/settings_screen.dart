@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, HapticFeedback;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
     show GlassProgressIndicator;
 
@@ -72,12 +73,19 @@ class SettingsScreen extends ConsumerWidget {
                   onSelect: notifier.setThemeMode,
                 ),
               ),
-              _Row(
-                title: 'Accent colour',
-                trailing: _Swatches(
-                  selected: settings.accent,
-                  onSelect: notifier.setAccent,
-                ),
+              Column(
+                children: [
+                  _Row(
+                    title: 'Accent colour',
+                    height: 48,
+                    trailing: _Value(settings.accent.label, chevron: false),
+                  ),
+                  _Swatches(
+                    selected: settings.accent,
+                    onSelect: notifier.setAccent,
+                  ),
+                  const SizedBox(height: 10),
+                ],
               ),
               _Row(
                 title: 'Colours follow album art',
@@ -725,52 +733,78 @@ class _Value extends StatelessWidget {
   }
 }
 
-/// Accent colour dots. The chosen one gets the design's double ring:
-/// a gap in the page colour, then a ring in the text colour.
+/// Accent colour dots, six in a row. The chosen one gets the design's double
+/// ring: a gap in the page colour, then a ring in the text colour.
 class _Swatches extends StatelessWidget {
   const _Swatches({required this.selected, required this.onSelect});
   final AccentChoice selected;
   final ValueChanged<AccentChoice> onSelect;
 
+  static const _perRow = 6;
+
   @override
   Widget build(BuildContext context) {
+    const all = AccentChoice.values;
+    return Column(
+      children: [
+        for (var from = 0; from < all.length; from += _perRow)
+          Row(
+            children: [
+              for (final a in all.skip(from).take(_perRow))
+                Expanded(child: _dot(context, a)),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _dot(BuildContext context, AccentChoice a) {
     final c = context.colors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final a in AccentChoice.values)
-          Padding(
-            padding: const EdgeInsets.only(left: 10),
-            child: Semantics(
-              button: true,
-              selected: a == selected,
-              label: a.label,
-              child: GestureDetector(
-                onTap: () => onSelect(a),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isDark ? a.dark : a.light,
-                    // Drawn outer first: text-colour ring at 4, page-colour gap at 2.
-                    boxShadow: a == selected
-                        ? [
-                            BoxShadow(color: c.textPrimary, spreadRadius: 4),
-                            BoxShadow(
-                              color: pageBackground(context),
-                              spreadRadius: 2,
-                            ),
-                          ]
-                        : const [],
-                  ),
+    final chosen = a == selected;
+    return Semantics(
+      button: true,
+      selected: chosen,
+      label: a.label,
+      child: GestureDetector(
+        // The whole cell takes the tap, not just the dot.
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (chosen) return;
+          HapticFeedback.selectionClick();
+          onSelect(a);
+        },
+        child: SizedBox(
+          height: 48,
+          child: Center(
+            child: AnimatedScale(
+              scale: chosen ? 1 : 0.9,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutBack,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isDark ? a.dark : a.light,
+                  // Drawn outer first: text-colour ring at 4, page-colour
+                  // gap at 2.
+                  boxShadow: chosen
+                      ? [
+                          BoxShadow(color: c.textPrimary, spreadRadius: 4),
+                          BoxShadow(
+                            color: pageBackground(context),
+                            spreadRadius: 2,
+                          ),
+                        ]
+                      : const [],
                 ),
               ),
             ),
           ),
-      ],
+        ),
+      ),
     );
   }
 }

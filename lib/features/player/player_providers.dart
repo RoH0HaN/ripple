@@ -57,3 +57,13 @@ final upNextProvider = StreamProvider<List<({int index, MediaItem item})>>((
 
   return controller.stream;
 });
+
+/// Listening along, but the music was stopped on this phone only (see
+/// [RippleAudioHandler.stoppedHere]): Play brings it back in.
+final stoppedHereProvider = Provider<bool>((ref) {
+  final stopped = ref.watch(audioHandlerProvider).stoppedHere;
+  void changed() => ref.invalidateSelf();
+  stopped.addListener(changed);
+  ref.onDispose(() => stopped.removeListener(changed));
+  return stopped.value;
+});

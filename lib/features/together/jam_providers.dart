@@ -48,7 +48,11 @@ class JamGuest {
     required this.photo,
     required this.link,
     required this.sync,
+    this.knock,
   });
+
+  /// When they knocked: a later one means they're trying again.
+  final Object? knock;
   final String uid;
   final String name;
   final String? photo;
@@ -196,6 +200,9 @@ class JamController extends Notifier<JamSession?> {
       onChange: jam._changed,
     );
     state = jam;
+    ref.read(audioHandlerProvider).endSession = () async {
+      if (state != null) await leave();
+    };
 
     // Guests knock by writing jams/{code}/peers/{their uid}.
     jam._subs.add(
@@ -208,11 +215,27 @@ class JamController extends Notifier<JamSession?> {
             unawaited(_dropGuest(jam, uid, endLink: false));
           } else if (data != null &&
               data['offer'] == null &&
-              data['full'] != true &&
-              !jam._guests.any((g) => g.uid == uid)) {
-            unawaited(
-              _acceptGuest(jam, user.uid, change.doc.reference, data, dir),
-            );
+              data['full'] != true) {
+            final known = jam._guests.where((g) => g.uid == uid).firstOrNull;
+            if (known == null) {
+              unawaited(
+                _acceptGuest(jam, user.uid, change.doc.reference, data, dir),
+              );
+            } else if (data['joinedAt'] != null &&
+                data['joinedAt'] != known.knock) {
+              // They lost touch and knock again, while they still count as
+              // here (this phone was offline and never saw them go): let the
+              // old connection go, or they'd be knocking forever.
+              debugPrint('Jam: ${known.name} knocks again: letting them in');
+              final knock = change.doc.reference;
+              unawaited(
+                _dropGuest(
+                  jam,
+                  uid,
+                  endLink: false,
+                ).then((_) => _acceptGuest(jam, user.uid, knock, data, dir)),
+              );
+            }
           }
         }
       }),
@@ -262,6 +285,7 @@ class JamController extends Notifier<JamSession?> {
       photo: data['photo'] as String?,
       link: link,
       sync: sync,
+      knock: data['joinedAt'],
     );
     jam._guests.add(guest);
     _updatePeople(jam);
@@ -334,8 +358,19 @@ class JamController extends Notifier<JamSession?> {
     jam._changed();
   }
 
-  /// A guest's song goes in the queue; everyone hears about it.
-  Future<void> _addToQueue(SongAdded a, String by, String byUid) async {
+  /// A guest's song goes in the queue; everyone hears about it. One at a
+  /// time: two guests adding at the same moment mustn't mix up the order.
+  Future<void> _addsDone = Future.value();
+  Future<void> _addToQueue(SongAdded a, String by, String byUid) =>
+      _addsDone = _addsDone.then((_) async {
+        try {
+          await _addOne(a, by, byUid);
+        } catch (e) {
+          debugPrint('Jam: adding "${a.title}" failed: $e');
+        }
+      });
+
+  Future<void> _addOne(SongAdded a, String by, String byUid) async {
     final handler = ref.read(audioHandlerProvider);
     if (a.local != null) {
       await handler.addToQueue(
@@ -409,6 +444,9 @@ class JamController extends Notifier<JamSession?> {
     )..rejoining = auto;
     jam._people = [(name: jam.hostName, photo: jam.hostPhoto, host: true)];
     state = jam;
+    ref.read(audioHandlerProvider).endSession = () async {
+      if (state != null) await leave();
+    };
 
     // Tapping a song in your library now offers to add it to the Jam.
     final handler = ref.read(audioHandlerProvider);
@@ -445,6 +483,16 @@ class JamController extends Notifier<JamSession?> {
       'name': user.displayName ?? 'Guest',
       'photo': user.photoURL,
       'joinedAt': FieldValue.serverTimestamp(),
+    });
+
+    // Nobody opens the door: their Ripple isn't running any more. Don't
+    // knock forever.
+    Timer(const Duration(seconds: 40), () {
+      if (jam._closed || state != jam || jam.status != JamStatus.waiting) {
+        return;
+      }
+      debugPrint('Jam: no answer from the host, giving up');
+      jam._set(JamStatus.failed);
     });
 
     var joining = false;

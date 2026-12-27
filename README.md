@@ -100,7 +100,7 @@ It all happens **on your phone**. Nobody else ever sees it, not even me.
   </tr>
 </table>
 
-Also in there: favourites and playlists, drag-and-swipe Up Next, light and dark themes, four accent colours, controls on your lock screen, and it remembers your place in long files.
+Also in there: favourites and playlists, drag-and-swipe Up Next, light and dark themes, twelve accent colours, controls on your lock screen, and it remembers your place in long files.
 
 <br />
 

@@ -339,6 +339,10 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
 
   @override
   Widget build(BuildContext context) {
+    // Cleared from outside (the back button): empty the field too.
+    ref.listen(searchQueryProvider, (_, q) {
+      if (q.isEmpty && _controller.text.isNotEmpty) _controller.clear();
+    });
     return RippleSearchField(
       controller: _controller,
       onChanged: (q) => ref.read(searchQueryProvider.notifier).set(q),

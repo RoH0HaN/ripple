@@ -74,6 +74,88 @@ void main() {
     expect(ids, isNot(contains(999))); // over an hour long
   });
 
+  group('the kinds of mix', () {
+    final songs = [for (var i = 0; i < 300; i++) song(i)];
+    final habits = {for (var i = 0; i < 60; i++) i: liked(i)};
+    List<(Song, MixWhy)> pick(
+      MixKind kind, {
+      List<Set<int>> recent = const [],
+      int seed = 3,
+    }) => pickMix(
+      songs: songs,
+      habits: habits,
+      favourites: const {},
+      now: now,
+      seed: seed,
+      kind: kind,
+      recent: recent,
+    );
+
+    test('each is made of its own songs', () {
+      expect(pick(MixKind.loved).every((p) => p.$1.id < 60), isTrue);
+      expect(
+        pick(MixKind.missed).every((p) => p.$1.id > 20 && p.$1.id < 60),
+        isTrue,
+      );
+      expect(pick(MixKind.fresh).every((p) => p.$1.id >= 60), isTrue);
+      for (final kind in MixKind.values) {
+        final ids = {for (final (s, _) in pick(kind)) s.id};
+        expect(ids.length, kMixSize);
+      }
+    });
+
+    test('nothing missed yet: no such mix', () {
+      final none = pickMix(
+        songs: songs,
+        habits: {for (var i = 0; i < 30; i++) i: liked(1)},
+        favourites: const {},
+        now: now,
+        seed: 1,
+        kind: MixKind.missed,
+      );
+      expect(none, isEmpty);
+    });
+
+    test('never three new songs in a row, and it opens with a favourite', () {
+      for (var seed = 0; seed < 50; seed++) {
+        final mix = pick(MixKind.now, seed: seed);
+        expect(mix.first.$2, isNot(MixWhy.fresh));
+        for (var i = 2; i < mix.length; i++) {
+          final row = mix.sublist(i - 2, i + 1);
+          expect(row.every((p) => p.$2 == MixWhy.fresh), isFalse);
+        }
+      }
+    });
+
+    test('a new mix brings other songs than the last one', () {
+      var same = 0, sameWithout = 0;
+      for (var seed = 0; seed < 30; seed++) {
+        final first = {
+          for (final (s, _) in pick(MixKind.now, seed: seed)) s.id,
+        };
+        Set<int> next(List<Set<int>> recent) => {
+          for (final (s, _) in pick(
+            MixKind.now,
+            seed: seed + 500,
+            recent: recent,
+          ))
+            s.id,
+        };
+        same += next([first]).intersection(first).length;
+        sameWithout += next(const []).intersection(first).length;
+      }
+      expect(same, lessThan(sameWithout));
+    });
+
+    test('what it is made of, in words', () {
+      expect(mixRecipe({MixWhy.loved: 25}), '25 you love');
+      expect(
+        mixRecipe({MixWhy.loved: 14, MixWhy.missed: 4, MixWhy.fresh: 7}),
+        '14 you love, 4 you haven\'t heard in a while and 7 new to you',
+      );
+    });
+  });
+
   test('works with an empty and a tiny library', () {
     List<Song> make(List<Song> songs) => buildMix(
       songs: songs,

@@ -2,12 +2,22 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/database/app_database.dart';
 
-/// The 4 accent colours from the design. Each has a dark- and a light-mode shade.
+/// The accent colours, around the colour wheel. Each has a shade for dark mode
+/// and a deeper one for light mode, so it's readable on both. Saved by name:
+/// never rename one.
 enum AccentChoice {
   lavender('Lavender', Color(0xFFB9A8FF), Color(0xFF6B5BEF)),
+  blue('Blue', Color(0xFF7896FF), Color(0xFF2B55D9)),
+  sky('Sky', Color(0xFF7CC4FF), Color(0xFF1F78C8)),
+  aqua('Aqua', Color(0xFF6FE0F5), Color(0xFF0B87A3)),
   mint('Mint', Color(0xFF7FE7D6), Color(0xFF0E9E8A)),
+  leaf('Leaf', Color(0xFF8EE59A), Color(0xFF2E8B45)),
+  lime('Lime', Color(0xFFC8EC7A), Color(0xFF64851A)),
+  honey('Honey', Color(0xFFFFD76B), Color(0xFFA87400)),
   peach('Peach', Color(0xFFFFB38A), Color(0xFFD9652B)),
-  rose('Rose', Color(0xFFFF8FB8), Color(0xFFD6336C));
+  coral('Coral', Color(0xFFFF8A85), Color(0xFFC93A3A)),
+  rose('Rose', Color(0xFFFF8FB8), Color(0xFFD6336C)),
+  orchid('Orchid', Color(0xFFE9A0FF), Color(0xFFA53CC4));
 
   const AccentChoice(this.label, this.dark, this.light);
   final String label;
