@@ -18,7 +18,7 @@ And when you miss someone, it plays on theirs too, at the very same moment.
 
 <br />
 
-[**Listen Together**](#miles-apart-same-beat) · [**Jam**](#one-room-one-jam) · [**Your mix**](#a-mix-that-gets-you) · [**A look inside**](#a-look-inside) · [**Install**](#get-ripple)
+[**Listen Together**](#miles-apart-same-beat) · [**Jam**](#one-room-one-jam) · [**Your mixes**](#mixes-that-get-you) · [**A look inside**](#a-look-inside) · [**Install**](#get-ripple)
 
 </div>
 
@@ -53,11 +53,11 @@ No speaker? You have five. **Jam** turns up to 5 phones into one. You're the DJ,
 
 <br />
 
-## A mix that gets you
+## Mixes that get you
 
-<img src="docs/readme/mix.jpg" alt="Your mix: made on your phone from what you love, with names like Umbrella for Two and Midnight Cookies" width="100%" />
+<img src="docs/readme/mix.jpg" alt="Your mixes as a stack of cards: one for right now, your most loved, the ones you miss, and new to you" width="100%" />
 
-Ripple notices what you play, what you skip, and when. Then it makes you a mix for the **morning**, the **afternoon**, the **evening** and the **night**: your favourites, songs you forgot you loved, and a few new ones. Three more are waiting right behind it: your most loved songs, the ones you miss, and the ones you've never really heard. Swipe through them like a stack of cards. Love one? Save it as a playlist.
+Ripple notices what you play, what you skip, and when. Then it makes you a mix for the **morning**, the **afternoon**, the **evening** and the **night**: your favourites, songs you forgot you loved, and a few new ones. Right behind it wait your most loved songs, the ones you miss, and the ones you've never really heard. Swipe through them like a stack of cards. Love one? Save it as a playlist.
 
 It all happens **on your phone**. Nobody else ever sees it, not even me.
 
