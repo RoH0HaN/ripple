@@ -155,6 +155,28 @@ class AppDatabase extends _$AppDatabase {
     }
   });
 
+  /// Hearts these songs too; the first of them comes out on top.
+  Future<void> addFavourites(List<int> songIds) => transaction(() async {
+    final now = DateTime.now();
+    final there = {for (final f in await select(favourites).get()) f.songId};
+    for (final (i, songId) in songIds.indexed) {
+      if (!there.add(songId)) continue;
+      await into(favourites).insert(
+        FavouritesCompanion(
+          songId: Value(songId),
+          // (Times are kept in whole seconds.)
+          addedAt: Value(now.subtract(Duration(seconds: i))),
+        ),
+      );
+    }
+  });
+
+  Future<void> removeFavourites(List<int> songIds) => transaction(() async {
+    for (final id in songIds) {
+      await (delete(favourites)..where((f) => f.songId.equals(id))).go();
+    }
+  });
+
   // ---------- Playlists ----------
 
   Stream<List<Playlist>> watchPlaylists() => (select(
@@ -232,6 +254,38 @@ class AppDatabase extends _$AppDatabase {
           ),
         );
         return true;
+      });
+
+  /// Adds these at the end, in this order. Songs that were already there are
+  /// skipped. Returns how many were added.
+  Future<int> addAllToPlaylist(int playlistId, List<int> songIds) =>
+      transaction(() async {
+        final entries = await (select(
+          playlistEntries,
+        )..where((e) => e.playlistId.equals(playlistId))).get();
+        final there = {for (final e in entries) e.songId};
+        var next = entries.fold(-1, (m, e) => e.position > m ? e.position : m);
+        var added = 0;
+        for (final songId in songIds) {
+          if (!there.add(songId)) continue;
+          next++;
+          added++;
+          await into(playlistEntries).insert(
+            PlaylistEntriesCompanion.insert(
+              playlistId: playlistId,
+              songId: songId,
+              position: next,
+            ),
+          );
+        }
+        return added;
+      });
+
+  Future<void> removePlaylistEntries(List<int> entryIds) =>
+      transaction(() async {
+        for (final id in entryIds) {
+          await removePlaylistEntry(id);
+        }
       });
 
   Future<void> removePlaylistEntry(int entryId) =>

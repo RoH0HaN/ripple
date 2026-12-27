@@ -29,6 +29,7 @@ import 'data/song.dart';
 import 'library_providers.dart';
 import 'playlist_screen.dart';
 import 'scroll_handle.dart';
+import 'song_pick.dart';
 import 'song_options_sheet.dart';
 
 /// Every song row with a cover has this height (also used to jump to a
@@ -603,6 +604,7 @@ class _TabContent extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tab = ref.watch(libraryTabProvider);
     final handler = ref.read(audioHandlerProvider);
+    final pick = ref.read(libraryPickProvider);
 
     Widget empty([String message = 'Nothing found']) => SliverToBoxAdapter(
       child: Padding(
@@ -624,7 +626,13 @@ class _TabContent extends ConsumerWidget {
                 itemBuilder: (_, i) => SongTile(
                   song: songs[i],
                   onTap: () => handler.playSongs(songs, i),
-                  onLongPress: () => showSongOptions(context, ref, songs[i]),
+                  pick: pick,
+                  onLongPress: () => showSongOptions(
+                    context,
+                    ref,
+                    songs[i],
+                    onSelect: () => pick.start(songs[i].id),
+                  ),
                 ),
               );
 
@@ -639,7 +647,13 @@ class _TabContent extends ConsumerWidget {
                 itemBuilder: (_, i) => SongTile(
                   song: favs[i],
                   onTap: () => handler.playSongs(favs, i),
-                  onLongPress: () => showSongOptions(context, ref, favs[i]),
+                  pick: pick,
+                  onLongPress: () => showSongOptions(
+                    context,
+                    ref,
+                    favs[i],
+                    onSelect: () => pick.start(favs[i].id),
+                  ),
                 ),
               );
 
@@ -899,6 +913,7 @@ class SongTile extends ConsumerWidget {
     this.onLongPress,
     this.number,
     this.highlight = '',
+    this.pick,
   });
   final Song song;
   final VoidCallback? onTap;
@@ -910,6 +925,10 @@ class SongTile extends ConsumerWidget {
   /// The search that found it: shown in the accent colour in the texts.
   final String highlight;
 
+  /// Lists where you can select songs: while you do, a tap ticks the song
+  /// instead of playing it.
+  final SongPick? pick;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
@@ -918,9 +937,19 @@ class SongTile extends ConsumerWidget {
     );
     final dim = c.textPrimary;
 
-    return PressRow(
-      onTap: onTap,
-      onLongPress: onLongPress == null
+    final pick = this.pick;
+    void tick() {
+      HapticFeedback.selectionClick();
+      pick?.toggle(song.id);
+    }
+
+    // [picked]: null = not selecting.
+    Widget row(bool? picked) => PressRow(
+      lit: picked ?? false,
+      onTap: picked == null ? onTap : tick,
+      onLongPress: picked != null
+          ? tick
+          : onLongPress == null
           ? null
           : () {
               rememberPressed(context); // the menu grows out of this row
@@ -930,6 +959,8 @@ class SongTile extends ConsumerWidget {
         height: number == null ? songRowHeight : numberedRowHeight,
         child: Row(
           children: [
+            if (picked != null || (pick?.justChanged ?? false))
+              PickTick(picked: picked, slide: pick?.justChanged ?? false),
             if (number == null) ...[
               ArtworkImage(songId: song.id, seed: song.title, size: 46),
               const SizedBox(width: 12),
@@ -990,6 +1021,16 @@ class SongTile extends ConsumerWidget {
           ],
         ),
       ),
+    );
+
+    if (pick == null) return row(null);
+    return ValueListenableBuilder(
+      valueListenable: pick,
+      // (The same widgets either way, so the cover never has to load again.)
+      builder: (context, ids, _) {
+        final picked = ids?.contains(song.id);
+        return Semantics(selected: picked, child: row(picked));
+      },
     );
   }
 }

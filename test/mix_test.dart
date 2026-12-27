@@ -232,6 +232,42 @@ void main() {
     }
   });
 
+  test('a mix is named after a singer, never after a channel', () {
+    for (final name in [
+      'SonyMusicIndiaVEVO',
+      'T-Series',
+      'Tips Official',
+      'Zee Music Company',
+      'Speed Records',
+      'SVF',
+    ]) {
+      expect(looksLikeChannel(name), isTrue, reason: name);
+    }
+    for (final name in [
+      'Shreya Ghoshal',
+      'Arijit Singh',
+      'Jal',
+      'A.R. Rahman',
+      'Pritam Chakraborty',
+      'Atif Aslam',
+      'Ninja',
+      'Agnee',
+    ]) {
+      expect(looksLikeChannel(name), isFalse, reason: name);
+    }
+    List<Song> by(String artist) => [
+      for (var i = 0; i < 9; i++) song(i, title: 'Xyz $i', artist: artist),
+    ];
+    final vevo = {
+      for (var s = 0; s < 40; s++) nameMix(by('SonyMusicIndiaVEVO'), now, s),
+    };
+    expect(vevo.any((n) => n.contains('Sony')), isFalse);
+    final shreya = {
+      for (var s = 0; s < 40; s++) nameMix(by('Shreya Ghoshal'), now, s),
+    };
+    expect(shreya, contains('A Little Crush on Shreya Ghoshal'));
+  });
+
   test('searching ignores accents and capitals', () {
     expect(foldText('Élan VITAL'), 'elan vital');
   });

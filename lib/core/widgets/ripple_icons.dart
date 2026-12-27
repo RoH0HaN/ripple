@@ -62,6 +62,7 @@ class RippleIcons {
   static const share = CupertinoIcons.square_arrow_up;
   static const delete = CupertinoIcons.trash;
   static const check = CupertinoIcons.checkmark_alt;
+  static const select = CupertinoIcons.checkmark_circle;
   static const edit = CupertinoIcons.pencil;
 
   // ---------- Listen Together ----------

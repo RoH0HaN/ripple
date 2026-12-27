@@ -309,7 +309,9 @@ class _Face extends ConsumerWidget {
     final t = Theme.of(context).textTheme;
     final artists = <String>{
       for (final s in mix.songs)
-        if (mainArtist(s).isNotEmpty) mainArtist(s),
+        if (mainArtist(s) case final a
+            when a.isNotEmpty && !looksLikeChannel(a))
+          a,
     }.take(2).join(', ');
 
     Widget line(String text, TextStyle? style) =>

@@ -23,6 +23,7 @@ import '../library/data/song.dart';
 import '../library/library_providers.dart';
 import '../library/library_screen.dart';
 import '../library/song_keeper.dart';
+import '../library/song_pick.dart';
 import '../mix/habits.dart';
 import '../player/glow_providers.dart';
 import '../player/mini_player.dart';
@@ -90,6 +91,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     // partner's side, or run out).
     if (i == 2 && i != _tab) ref.invalidate(premiumStatusProvider);
     if (i == 1) _prepareTogether();
+    if (i != 0) _pick.stop(); // the bar for selecting belongs to the library
     setState(() => _tab = i);
     _minimize.expand(); // you just tapped a tab: show them all
   }
@@ -140,13 +142,17 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   DateTime? _backAt; // back was pressed once on the Library
 
-  /// Back, with nothing open on top: first the Library (its search closes
-  /// first), and there a second press within 3 seconds leaves. Leaving is
-  /// like the Home button: the music, a session or a Jam carry on, and
-  /// Ripple is just as you left it when you come back.
+  /// Back, with nothing open on top: first the Library (selecting stops and
+  /// its search closes first), and there a second press within 3 seconds
+  /// leaves. Leaving is like the Home button: the music, a session or a Jam
+  /// carry on, and Ripple is just as you left it when you come back.
   void _back() {
     if (_tab != 0) {
       _select(0);
+      return;
+    }
+    if (_pick.on) {
+      _pick.stop();
       return;
     }
     if (ref.read(searchQueryProvider).isNotEmpty) {
@@ -191,6 +197,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   }
 
   late final _player = ref.read(audioHandlerProvider);
+  late final _pick = ref.read(libraryPickProvider);
 
   @override
   void initState() {
@@ -239,6 +246,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       if (next.hasValue && !next.isLoading && !next.hasError) keeper.check();
     }, fireImmediately: true);
     ref.listenManual(favouriteIdsProvider, (_, _) => keeper.changed());
+    // Albums, artists and so on have no songs to select.
+    ref.listenManual(libraryTabProvider, (_, tab) {
+      if (tab != LibraryTab.songs && tab != LibraryTab.favourites) {
+        _pick.stop();
+      }
+    });
     ref.listenManual(playlistSongsProvider, (_, _) => keeper.changed());
     // Signed in (now or at start-up): let the Worker know where to send invites.
     ref.listenManual(authUserProvider, (_, next) {
@@ -459,11 +472,27 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 left: 0,
                 right: 0,
                 bottom: ShellMetrics.tabBarBottom(context) - 20,
-                child: _TabBar(
-                  index: _tab,
-                  onSelect: _select,
-                  minimize: _minimize,
-                  hasSong: hasSong,
+                child: PickAway(
+                  pick: _pick,
+                  child: _TabBar(
+                    index: _tab,
+                    onSelect: _select,
+                    minimize: _minimize,
+                    hasSong: hasSong,
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 14,
+                right: 14,
+                bottom: ShellMetrics.tabBarBottom(context),
+                child: PickPanel(
+                  pick: _pick,
+                  listed: (ref) => ref.watch(
+                    ref.watch(libraryTabProvider) == LibraryTab.favourites
+                        ? favouriteSongsProvider
+                        : filteredSongsProvider,
+                  ),
                 ),
               ),
             ],

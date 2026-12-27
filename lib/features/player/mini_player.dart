@@ -10,6 +10,7 @@ import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/surfaces.dart';
+import '../library/song_pick.dart';
 import 'now_playing_screen.dart';
 import 'player_providers.dart';
 import '../together/jam_providers.dart';
@@ -155,8 +156,17 @@ class MiniPlayer extends ConsumerWidget {
 /// Puts the mini-player at the bottom of a pushed screen (album, playlist…),
 /// with the design's fade behind it.
 class WithMiniPlayer extends StatelessWidget {
-  const WithMiniPlayer({super.key, required this.child});
+  const WithMiniPlayer({
+    super.key,
+    required this.child,
+    required this.pick,
+    required this.panel,
+  });
   final Widget child;
+
+  /// While you're selecting songs, [panel] takes the mini-player's place.
+  final SongPick pick;
+  final Widget panel;
 
   @override
   Widget build(BuildContext context) {
@@ -180,8 +190,9 @@ class WithMiniPlayer extends StatelessWidget {
           left: 14,
           right: 14,
           bottom: bottom + 16,
-          child: const MiniPlayer(),
+          child: PickAway(pick: pick, child: const MiniPlayer()),
         ),
+        Positioned(left: 14, right: 14, bottom: bottom + 16, child: panel),
       ],
     );
   }

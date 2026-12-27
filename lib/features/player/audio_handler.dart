@@ -501,6 +501,35 @@ class RippleAudioHandler extends BaseAudioHandler with SeekHandler {
     await _saveQueue();
   }
 
+  /// Several at once, right after the current song and in this order.
+  Future<void> playAllNext(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    final current = player.currentIndex;
+    if (queue.value.isEmpty || current == null) return playSongs(songs, 0);
+    final at = current + 1;
+    queue.add(
+      [...queue.value]..insertAll(at, [for (final s in songs) _toMediaItem(s)]),
+    );
+    _order.after = current; // also with shuffle on
+    await player.insertAudioSources(at, [
+      for (final s in songs) _source(Uri.parse(s.uri), s.duration),
+    ]);
+    await _saveQueue();
+  }
+
+  /// Several at once, at the end of the queue.
+  Future<void> addAllToQueue(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    if (queue.value.isEmpty || player.currentIndex == null) {
+      return playSongs(songs, 0);
+    }
+    queue.add([...queue.value, for (final s in songs) _toMediaItem(s)]);
+    await player.addAudioSources([
+      for (final s in songs) _source(Uri.parse(s.uri), s.duration),
+    ]);
+    await _saveQueue();
+  }
+
   /// The play order used when shuffle is on (kept so a new song can be
   /// placed right after a given one in it).
   _NextShuffleOrder _order = _NextShuffleOrder();

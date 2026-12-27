@@ -66,6 +66,10 @@ class PlaylistScreen extends ConsumerWidget {
           ),
         ),
       ),
+      onRemove: (songIds) => ref.read(databaseProvider).removePlaylistEntries([
+        for (final r in rows)
+          if (songIds.contains(r.song.id)) r.entry.id,
+      ]),
       extraActions: (i) => [
         sheetAction(
           RippleIcons.remove,

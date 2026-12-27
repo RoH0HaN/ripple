@@ -21,6 +21,7 @@ import '../player/player_providers.dart';
 import 'data/song.dart';
 import 'library_screen.dart';
 import 'scroll_handle.dart';
+import 'song_pick.dart';
 import 'song_options_sheet.dart';
 
 /// Album / artist / folder / playlist page: big cover, Play + Shuffle,
@@ -38,10 +39,14 @@ class CollectionScreen extends ConsumerStatefulWidget {
     this.numbered = false,
     this.cover,
     this.below,
+    this.onRemove,
   });
 
   /// Draws the big cover at a size (null = the cover of [coverSongId]).
   final Widget Function(double size)? cover;
+
+  /// Playlists: takes the songs you selected out of it.
+  final Future<void> Function(Set<int> songIds)? onRemove;
 
   /// Shown under Play and Shuffle.
   final Widget? below;
@@ -88,6 +93,9 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
   final _query = TextEditingController();
   bool _searching = false;
 
+  final _pick = SongPick();
+  bool _picking = false;
+
   final _listKey = GlobalKey(); // the songs, under the cover and buttons
 
   /// How far down the page you are, for the scroll handle.
@@ -101,6 +109,11 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
   void initState() {
     super.initState();
     _scroll.addListener(_findSpot);
+    _pick.addListener(_onPick);
+  }
+
+  void _onPick() {
+    if (_pick.on != _picking) setState(() => _picking = _pick.on);
   }
 
   void _findSpot() {
@@ -146,6 +159,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
   void dispose() {
     _scroll.dispose();
     _spot.dispose();
+    _pick.dispose();
     _query.dispose();
     super.dispose();
   }
@@ -189,10 +203,15 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
     final bottom = MediaQuery.paddingOf(context).bottom;
 
     return PopScope(
-      // Back closes the search first.
-      canPop: !_searching,
+      // Back stops selecting first, then closes the search.
+      canPop: !_searching && !_picking,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _searching) _search(false);
+        if (didPop) return;
+        if (_picking) {
+          _pick.stop();
+        } else if (_searching) {
+          _search(false);
+        }
       },
       child: Scaffold(
         body: GlowBackground(
@@ -203,6 +222,12 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
             )),
           ),
           child: WithMiniPlayer(
+            pick: _pick,
+            panel: PickPanel(
+              pick: _pick,
+              listed: (_) => [for (final i in shown) songs[i]],
+              onRemove: widget.onRemove,
+            ),
             // No SafeArea: the page scrolls under the status bar and fades
             // there.
             child: Stack(
@@ -292,7 +317,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
                           20,
                           4,
                           handle ? ScrollHandle.width : 20,
-                          bottom + 120,
+                          bottom + (_picking ? PickPanel.height + 40 : 120),
                         ),
                         sliver: SliverFixedExtentList.builder(
                           // No measuring: a jump far down a long list is instant.
@@ -304,6 +329,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
                               song: songs[i],
                               number: numbered ? i + 1 : null,
                               highlight: query,
+                              pick: _pick,
                               // Plays on through the whole list from there, also
                               // when you found it by searching.
                               onTap: () => handler.playSongs(songs, i),
@@ -312,6 +338,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
                                 ref,
                                 songs[i],
                                 extra: extraActions?.call(i) ?? const [],
+                                onSelect: () => _pick.start(songs[i].id),
                               ),
                             );
                             if (!numbered) return tile;
@@ -339,8 +366,13 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
                     top: top + 12,
                     right: 0,
                     width: ScrollHandle.width,
-                    // Clear of the mini-player.
-                    bottom: bottom + 16 + ShellMetrics.miniPlayerHeight + 12,
+                    // Clear of the mini-player, or the bar for selecting.
+                    bottom:
+                        bottom +
+                        28 +
+                        (_picking
+                            ? PickPanel.height
+                            : ShellMetrics.miniPlayerHeight),
                     child: RepaintBoundary(
                       child: ScrollHandle(
                         spot: _spot,

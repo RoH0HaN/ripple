@@ -135,6 +135,7 @@ Future<void> showSongOptions(
   Song song, {
   List<SheetAction> extra = const [],
   Rect? from,
+  VoidCallback? onSelect, // begins selecting, in a list that can
 }) {
   final handler = ref.read(audioHandlerProvider);
   final db = ref.read(databaseProvider);
@@ -222,6 +223,8 @@ Future<void> showSongOptions(
         isFav ? 'Remove from favourites' : 'Add to favourites',
         () => db.toggleFavourite(song.id),
       ),
+      if (onSelect != null)
+        sheetAction(RippleIcons.select, 'Select songs', onSelect),
       if (album != null)
         sheetAction(
           RippleIcons.album,
@@ -257,30 +260,50 @@ Future<void> showSongOptions(
 
 // ---------------- Playlists ----------------
 
-Future<void> showAddToPlaylist(BuildContext context, WidgetRef ref, Song song) {
+Future<void> showAddToPlaylist(
+  BuildContext context,
+  WidgetRef ref,
+  Song song,
+) => showAddSongsToPlaylist(context, ref, [song]);
+
+/// Asks for the playlist, and adds [songs] to it. [onAdded] runs once
+/// that's done (not when you close the sheet).
+Future<void> showAddSongsToPlaylist(
+  BuildContext context,
+  WidgetRef ref,
+  List<Song> songs, {
+  VoidCallback? onAdded,
+}) {
   final db = ref.read(databaseProvider);
   final playlists = ref.read(playlistsProvider).value ?? const <Playlist>[];
+  final n = songs.length;
+  final title = n == 1 ? 'Add to playlist' : 'Add $n songs to a playlist';
   return showActionSheet(
     context,
-    title: 'Add to playlist',
-    header: Text(
-      'Add to playlist',
-      style: Theme.of(context).textTheme.titleMedium,
-    ),
+    title: title,
+    header: Text(title, style: Theme.of(context).textTheme.titleMedium),
     actions: [
       sheetAction(
         RippleIcons.add,
         'New playlist…',
-        () => createPlaylistFlow(context, ref, addSong: song),
+        () => createPlaylistFlow(
+          context,
+          ref,
+          addSongs: songs,
+          onCreated: onAdded,
+        ),
       ),
       for (final p in playlists)
         sheetAction(RippleIcons.lyrics, p.name, () async {
-          final added = await db.addToPlaylist(p.id, song.id);
+          final added = await db.addAllToPlaylist(p.id, [
+            for (final s in songs) s.id,
+          ]);
+          onAdded?.call();
           if (context.mounted) {
             showToast(
               context,
-              added ? 'Added to ${p.name}' : 'Already in ${p.name}',
-              icon: added ? RippleIcons.check : RippleIcons.playlistAdd,
+              addedMessage(p.name, added, n),
+              icon: added > 0 ? RippleIcons.check : RippleIcons.playlistAdd,
             );
           }
         }),
@@ -288,19 +311,36 @@ Future<void> showAddToPlaylist(BuildContext context, WidgetRef ref, Song song) {
   );
 }
 
-/// Ask for a name, create the playlist, optionally add a first song.
+/// "Added 3 songs to Rainy days, 2 were already there"
+String addedMessage(String playlist, int added, int of) {
+  final already = of - added;
+  if (of == 1) {
+    return added == 1 ? 'Added to $playlist' : 'Already in $playlist';
+  }
+  if (added == 0) return 'All $of are already in $playlist';
+  final done = 'Added ${songCount(added)} to $playlist';
+  if (already == 0) return done;
+  return '$done, $already ${already == 1 ? 'was' : 'were'} already there';
+}
+
+/// Ask for a name, create the playlist, optionally with its first songs.
 Future<void> createPlaylistFlow(
   BuildContext context,
   WidgetRef ref, {
-  Song? addSong,
+  List<Song> addSongs = const [],
+  VoidCallback? onCreated,
 }) async {
+  final db = ref.read(databaseProvider);
   final name = await askName(context, title: 'New playlist', action: 'Create');
   if (name == null || name.isEmpty) return;
-  final db = ref.read(databaseProvider);
-  final id = await db.createPlaylist(name);
-  if (addSong != null) await db.addToPlaylist(id, addSong.id);
+  await db.createPlaylistWith(name, [for (final s in addSongs) s.id]);
+  onCreated?.call();
   if (context.mounted) {
-    showToast(context, addSong != null ? 'Added to $name' : 'Created $name');
+    showToast(context, switch (addSongs.length) {
+      0 => 'Created $name',
+      1 => 'Added to $name',
+      final n => 'Created $name with $n songs',
+    });
   }
 }
 

@@ -127,6 +127,17 @@ String mainArtist(Song s) {
   return a.toLowerCase() == 'unknown artist' ? '' : a;
 }
 
+final _channel = RegExp(
+  r'vevo|official|music|records|recordz|films?\b|movies|entertainment|'
+  r'studios?\b|channel|company|lyric|\btv\b|t-?series|saregama|shemaroo|'
+  r'\beros\b|\byrf\b|\bsvf\b|\btips\b|\bvenus\b|\bultra\b',
+  caseSensitive: false,
+);
+
+/// Files from YouTube often have the channel or the record company as their
+/// artist ("SonyMusicIndiaVEVO", "T-Series"). Not someone to have a crush on.
+bool looksLikeChannel(String artist) => _channel.hasMatch(artist);
+
 /// Songs you've really played, or hearted.
 Set<int> likedSongs(Map<int, SongHabit> habits, Iterable<int> favourites) => {
   for (final e in habits.entries)
@@ -576,7 +587,8 @@ String nameMix(
   final count = <String, int>{};
   for (final s in songs) {
     final a = mainArtist(s);
-    if (a.isNotEmpty) count[a] = (count[a] ?? 0) + 1;
+    if (a.isEmpty || looksLikeChannel(a)) continue;
+    count[a] = (count[a] ?? 0) + 1;
   }
   if (options.isEmpty && count.isNotEmpty) {
     final top = count.entries.reduce((a, b) => b.value > a.value ? b : a);
