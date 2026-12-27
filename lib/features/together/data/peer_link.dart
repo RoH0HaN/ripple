@@ -422,7 +422,7 @@ class PeerLink {
             _pending.add(c);
           }
         }
-      }),
+      }, onError: _watchFailed),
     );
   }
 

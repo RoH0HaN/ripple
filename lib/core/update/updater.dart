@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'update_file.dart';
+
 /// Ripple updates itself from GitHub Releases: every tag like v1.2.0 that
 /// GitHub Actions builds becomes a release with the APK attached. The app
 /// compares that version with its own and, if newer, downloads the APK and
@@ -24,10 +26,12 @@ class AppUpdate {
     required this.apkUrl,
     required this.sizeBytes,
     required this.notes,
+    this.sha256,
   });
   final String version; // "1.2.0"
   final String apkUrl;
   final int sizeBytes;
+  final String? sha256; // GitHub's checksum of the APK
   final String notes; // release notes (markdown from GitHub)
 
   String get sizeLabel =>
@@ -71,8 +75,16 @@ final updateCheckProvider = FutureProvider<AppUpdate?>((ref) async {
     apkUrl: apk['browser_download_url'] as String,
     sizeBytes: (apk['size'] as num?)?.toInt() ?? 0,
     notes: (json['body'] as String? ?? '').trim(),
+    sha256: sha256Of(apk['digest']),
   );
 });
+
+/// The checksum in GitHub's "sha256:…", or null.
+String? sha256Of(Object? digest) {
+  if (digest is! String) return null;
+  final found = RegExp(r'^sha256:([0-9a-fA-F]{64})$').firstMatch(digest);
+  return found?.group(1);
+}
 
 /// "1.10.0" is newer than "1.9.3". Anything after "-" or "+" is ignored.
 bool isNewer(String candidate, {required String than}) {
@@ -138,9 +150,9 @@ bool mayOfferUpdate(String version, String? postponed, DateTime now) {
 
 // ---------------- Downloading and installing ----------------
 
-/// [cancelled]: downloaded, but Android's installer was closed without
-/// installing it.
-enum UpdatePhase { idle, downloading, installing, cancelled, failed }
+/// [ready]: downloaded, but not installed yet. Android's installer was
+/// closed, or Ripple was. Installing needs no download any more.
+enum UpdatePhase { idle, downloading, installing, ready, failed }
 
 @immutable
 class UpdateProgress {
@@ -178,18 +190,51 @@ class Updater extends Notifier<UpdateProgress> {
     return const UpdateProgress(UpdatePhase.idle);
   }
 
-  /// Downloads the APK (with progress), then opens Android's installer.
-  /// The first time, Android asks to allow "Install unknown apps" for Ripple.
-  void install(AppUpdate update) {
+  /// GitHub answered: [update] is the newest version, or null if this is it.
+  /// Deletes what earlier updates left behind, and sees whether this one was
+  /// downloaded before.
+  Future<void> look(AppUpdate? update) async {
+    if (state.busy) return;
+    await UpdateFile.tidy(keep: update);
+    final here = update != null && await UpdateFile.ready(update, check: false);
+    if (!ref.mounted) return;
+    if (state.phase == UpdatePhase.idle || state.phase == UpdatePhase.ready) {
+      state = UpdateProgress(here ? UpdatePhase.ready : UpdatePhase.idle);
+    }
+  }
+
+  /// Opens Android's installer, after downloading the APK (with progress) if
+  /// it isn't here yet. The first time, Android asks to allow "Install
+  /// unknown apps" for Ripple.
+  Future<void> install(AppUpdate update) async {
     if (state.busy) return;
     _backCheck?.cancel();
-    state = const UpdateProgress(UpdatePhase.downloading);
     _sub?.cancel();
+    state = UpdateProgress(
+      state.phase == UpdatePhase.ready
+          ? UpdatePhase.installing
+          : UpdatePhase.downloading,
+    );
+    if (await UpdateFile.ready(update)) {
+      if (!ref.mounted) return;
+      debugPrint('Update: ${update.version} is downloaded already');
+      state = const UpdateProgress(UpdatePhase.installing);
+      if (await UpdateFile.open(update)) {
+        // In case the installer never shows up.
+        if (ref.mounted) _checkInstaller(const Duration(seconds: 10));
+        return;
+      }
+    }
+    if (ref.mounted) _download(update);
+  }
+
+  void _download(AppUpdate update) {
+    state = const UpdateProgress(UpdatePhase.downloading);
     try {
       _sub = OtaUpdate()
           .execute(
             update.apkUrl,
-            destinationFilename: 'ripple-${update.version}.apk',
+            destinationFilename: UpdateFile.nameOf(update),
           )
           .listen((e) {
             switch (e.status) {
@@ -228,7 +273,7 @@ class Updater extends Notifier<UpdateProgress> {
         return;
       }
       _sub?.cancel();
-      state = const UpdateProgress(UpdatePhase.cancelled);
+      state = const UpdateProgress(UpdatePhase.ready);
     });
   }
 

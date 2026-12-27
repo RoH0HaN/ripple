@@ -330,10 +330,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   /// Checks GitHub for a newer Ripple when the app opens.
   void _watchUpdates() {
     ref.listen(updateCheckProvider, (_, next) {
-      final update = next.value;
       // (While checking again, `value` is still the previous answer.)
-      if (update == null || next.isLoading) return;
-      _offerUpdate(update);
+      if (next.isLoading || next.hasError || !next.hasValue) return;
+      final update = next.value;
+      ref.read(updaterProvider.notifier).look(update);
+      if (update != null) _offerUpdate(update);
     });
   }
 

@@ -23,12 +23,47 @@ import 'session_ui.dart';
 final sessionDocProvider = StreamProvider<Map<String, dynamic>?>((ref) {
   final pairing = ref.watch(pairingProvider).value;
   if (pairing == null) return Stream.value(null);
-  return FirebaseFirestore.instance
-      .collection('sessions')
-      .doc(pairing.id)
-      .snapshots()
-      .map((s) => s.data());
+  final doc = FirebaseFirestore.instance.collection('sessions').doc(pairing.id);
+  return _keepWatching(() => doc.snapshots().map((s) => s.data()));
 });
+
+/// Right after linking, this phone knows about the link a moment before
+/// Firestore does, and Firestore refuses to show the couple's session until
+/// then. A refusal ends the stream, so try again a few times: else this
+/// phone could miss the first invite.
+Stream<T> _keepWatching<T>(Stream<T> Function() open) {
+  late final StreamController<T> out;
+  StreamSubscription<T>? sub;
+  Timer? again;
+  var refused = 0;
+
+  void watch() {
+    sub = open().listen(
+      (value) {
+        refused = 0;
+        out.add(value);
+      },
+      onError: (Object e, StackTrace stack) {
+        sub?.cancel();
+        if (++refused > 6) {
+          out.addError(e, stack);
+          return;
+        }
+        debugPrint('Together: watching the session failed ($refused): $e');
+        again = Timer(Duration(seconds: 2 * refused), watch);
+      },
+    );
+  }
+
+  out = StreamController<T>(
+    onListen: watch,
+    onCancel: () {
+      again?.cancel();
+      return sub?.cancel();
+    },
+  );
+  return out.stream;
+}
 
 /// A running Listen Together session on this phone:
 /// the connection + the engine that shares and syncs the music.

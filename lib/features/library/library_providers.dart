@@ -21,7 +21,14 @@ class MediaAccessNotifier extends AsyncNotifier<MediaAccess> {
       ? MediaAccess.granted
       : MediaAccess.denied;
 
-  Future<void> request() async {
+  /// Tapped twice, or while Android's question is still open: that's the
+  /// same question. (Asking again then is an error.) Static, because coming
+  /// back from the question makes a new notifier.
+  static Future<void>? _asking;
+  Future<void> request() =>
+      _asking ??= _request().whenComplete(() => _asking = null);
+
+  Future<void> _request() async {
     final status = await MediaPermission.request();
     // Android 13+: allow the playback notification (optional, but needed for controls).
     if (status.isGranted) await Permission.notification.request();

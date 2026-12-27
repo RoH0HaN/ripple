@@ -540,8 +540,8 @@ class _UpdateAvailable extends ConsumerWidget {
         'Downloading… ${(progress.fraction * 100).round()} %',
       UpdatePhase.installing => 'Opening the installer…',
       UpdatePhase.failed => progress.error,
-      UpdatePhase.idle ||
-      UpdatePhase.cancelled => '${update.sizeLabel} · See what\'s new',
+      UpdatePhase.ready => 'Downloaded · See what\'s new',
+      UpdatePhase.idle => '${update.sizeLabel} · See what\'s new',
     };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -592,7 +592,11 @@ class _UpdateAvailable extends ConsumerWidget {
                     : () => ref.read(updaterProvider.notifier).install(update),
                 child: Center(
                   child: Text(
-                    busy ? 'Updating' : 'Update',
+                    busy
+                        ? 'Updating'
+                        : progress.phase == UpdatePhase.ready
+                        ? 'Install'
+                        : 'Update',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,

@@ -1,6 +1,7 @@
 package com.rohandebnath.ripple
 
 import android.content.ContentUris
+import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +18,8 @@ import android.media.audiofx.Equalizer
 import android.net.Uri
 import android.util.Size
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.security.MessageDigest
 import kotlin.math.roundToInt
 
 class MainActivity : AudioServiceActivity() {
@@ -68,6 +71,28 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 if (call.method == "now") result.success(truePosition(flutterEngine))
                 else result.notImplemented()
+            }
+
+        // An update that was downloaded before (lib/core/update/update_file.dart).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ripple/update")
+            .setMethodCallHandler { call, result ->
+                val name = call.argument<String>("name")
+                io.execute {
+                    val answer: Any? = try {
+                        when (call.method) {
+                            "ready" -> updateReady(
+                                name, call.argument<Number>("size")?.toLong() ?: 0L,
+                                call.argument<String>("sha256"),
+                            )
+                            "open" -> openInstaller(name)
+                            "tidy" -> deleteOldUpdates(keep = name)
+                            else -> null
+                        }
+                    } catch (e: Exception) {
+                        null // Dart downloads it again
+                    }
+                    main.post { result.success(answer) }
+                }
             }
 
         // Ripple's equalizer (lib/features/player/equalizer.dart). It sits on
@@ -123,6 +148,59 @@ class MainActivity : AudioServiceActivity() {
                     result.error("equalizer", t.message, null)
                 }
             }
+    }
+
+    // The folder where the ota_update plugin saves the APKs it downloads.
+    private val updates get() = File(filesDir, "ota_update")
+
+    private fun updateFile(name: String?): File? =
+        if (name != null && Regex("ripple-[0-9.]+\\.apk").matches(name)) File(updates, name) else null
+
+    /** Is this update here, whole and undamaged? */
+    private fun updateReady(name: String?, size: Long, sha256: String?): Boolean {
+        val file = updateFile(name) ?: return false
+        if (size <= 0 || !file.isFile || file.length() != size) return false
+        if (sha256 == null) return true
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(256 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        val found = digest.digest().joinToString("") { "%02x".format(it) }
+        return found.equals(sha256, ignoreCase = true)
+    }
+
+    /** Opens Android's installer, the same way the plugin does. */
+    @Suppress("DEPRECATION")
+    private fun openInstaller(name: String?): Boolean {
+        val file = updateFile(name) ?: return false
+        if (!file.isFile) return false
+        // (See res/xml/filepaths.xml for this address.)
+        val uri = Uri.parse(
+            "content://$packageName.ota_update_provider/internal_apk_storage/${file.name}"
+        )
+        startActivity(
+            Intent(Intent.ACTION_INSTALL_PACKAGE)
+                .setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return true
+    }
+
+    /** Deletes the APKs of other versions; returns how many bytes that freed. */
+    private fun deleteOldUpdates(keep: String?): Long {
+        var freed = 0L
+        updates.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.endsWith(".apk") && file.name != keep) {
+                val size = file.length()
+                if (file.delete()) freed += size
+            }
+        }
+        return freed
     }
 
     /**

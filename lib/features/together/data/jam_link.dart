@@ -179,7 +179,7 @@ class JamLink {
         } catch (e) {
           _log('answer failed: $e');
         }
-      }),
+      }, onError: _watchFailed),
     );
     // …and for the partner's addresses.
     _listenCandidates('guestCandidates');
@@ -253,7 +253,7 @@ class JamLink {
         } catch (e) {
           _log('repair answer failed: $e');
         }
-      }),
+      }, onError: _watchFailed),
     );
   }
 
@@ -275,6 +275,10 @@ class JamLink {
   }
 
   // ------------------------------------------------------------ shared
+
+  /// Firestore stopped showing the connection details (signed out, or the
+  /// Jam is gone). The phones' own connection carries on without it.
+  void _watchFailed(Object e) => _log('watching the Jam failed: $e');
 
   /// Hung up while this was still getting going: go no further.
   void _stopIfClosed() {
@@ -379,7 +383,7 @@ class JamLink {
             _pending.add(c);
           }
         }
-      }),
+      }, onError: _watchFailed),
     );
   }
 

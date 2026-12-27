@@ -41,7 +41,7 @@ class UpdateScreen extends ConsumerWidget {
     // Only when there's something to say.
     final note = switch (progress.phase) {
       UpdatePhase.failed => progress.error ?? 'Couldn\'t install the update.',
-      UpdatePhase.cancelled => 'It wasn\'t installed. Nothing has changed.',
+      UpdatePhase.ready => 'It\'s downloaded. Install it when you like.',
       UpdatePhase.installing => 'Tap Update when Android asks.',
       UpdatePhase.downloading => 'You can keep listening meanwhile.',
       UpdatePhase.idle => null,
@@ -130,7 +130,8 @@ class UpdateScreen extends ConsumerWidget {
                     ),
                     _UpdateButton(
                       label: switch (progress.phase) {
-                        UpdatePhase.idle || UpdatePhase.cancelled => 'Update',
+                        UpdatePhase.idle => 'Update',
+                        UpdatePhase.ready => 'Install',
                         UpdatePhase.downloading when progress.starting =>
                           'Starting the download…',
                         UpdatePhase.downloading =>

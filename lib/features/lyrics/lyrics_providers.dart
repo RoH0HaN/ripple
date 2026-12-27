@@ -20,7 +20,12 @@ class FileAccess extends AsyncNotifier<bool> {
   Future<bool> build() async =>
       (await Permission.manageExternalStorage.status).isGranted;
 
-  Future<void> request() async {
+  // Tapped twice: the same question, not a second one.
+  static Future<void>? _asking;
+  Future<void> request() =>
+      _asking ??= _request().whenComplete(() => _asking = null);
+
+  Future<void> _request() async {
     final status = await Permission.manageExternalStorage.request();
     state = AsyncData(status.isGranted);
   }

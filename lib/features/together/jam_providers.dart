@@ -238,7 +238,7 @@ class JamController extends Notifier<JamSession?> {
             }
           }
         }
-      }),
+      }, onError: (Object e) => debugPrint('Jam: watching it failed: $e')),
     );
     return code;
   }
@@ -520,7 +520,7 @@ class JamController extends Notifier<JamSession?> {
           joining = true;
           await _connect(jam, user.uid, me);
         }
-      }),
+      }, onError: (Object e) => debugPrint('Jam: watching it failed: $e')),
     );
   }
 

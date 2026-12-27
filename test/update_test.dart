@@ -9,6 +9,14 @@ void main() {
     expect(isNewer('1.0.9', than: '1.0.15'), isFalse);
   });
 
+  test('the checksum GitHub gives', () {
+    final hex = 'ab' * 32;
+    expect(sha256Of('sha256:$hex'), hex);
+    expect(sha256Of('md5:$hex'), isNull);
+    expect(sha256Of('sha256:abc'), isNull);
+    expect(sha256Of(null), isNull);
+  });
+
   test('what\'s new, without the lines about the project', () {
     const notes = '''
 ## What's new
