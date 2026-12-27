@@ -71,4 +71,12 @@ void main() {
   test('an empty library', () {
     expect(letterStarts(const []), List.filled(indexLetters.length, 0));
   });
+
+  test('knows whether a list runs from A to Z', () {
+    expect(runsAToZ(['Aaj', 'Bandeya', 'Channa', 'Channa', '7 Years']), isTrue);
+    expect(runsAToZ(['Channa', 'Aaj', 'Bandeya']), isFalse);
+    // One or two letters tell nothing about where you are.
+    expect(runsAToZ(['Aaj', 'Aaja', 'Bandeya']), isFalse);
+    expect(runsAToZ(const []), isFalse);
+  });
 }

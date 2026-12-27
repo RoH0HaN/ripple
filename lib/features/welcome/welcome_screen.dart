@@ -54,10 +54,11 @@ const _pages = <_Page>[
   ),
   (
     art: MixArt(),
-    title: 'A mix that gets you',
+    title: 'Mixes that get you',
     text:
-        'Ripple learns what you love and makes you a fresh mix through the '
-        'day. Like one? Save it as a playlist.',
+        'Ripple learns what you love and makes you four mixes: one for right '
+        'now, your most loved, the ones you miss, and some new to you. Swipe '
+        'through them, and save the ones you like.',
     facts: [
       (icon: RippleIcons.check, text: 'Learns only on your phone'),
       (icon: RippleIcons.heartFilled, text: '8 songs you like to start'),

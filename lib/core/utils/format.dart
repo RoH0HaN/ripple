@@ -8,3 +8,12 @@ String formatDuration(Duration d) {
 
 /// "1 song", "12 songs"
 String songCount(int n) => n == 1 ? '1 song' : '$n songs';
+
+const _monthNames = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+/// "Dec 2026". A date Android doesn't know (it says 1970) is "Older".
+String monthAndYear(DateTime d) =>
+    d.year < 1980 ? 'Older' : '${_monthNames[d.month - 1]} ${d.year}';

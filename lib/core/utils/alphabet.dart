@@ -91,6 +91,20 @@ int letterAt(List<int> starts, int index) {
   return 0;
 }
 
+/// Do these titles run from A to Z (and over a few letters at least), so a
+/// letter tells where you are?
+bool runsAToZ(Iterable<String> titles) {
+  var last = -1;
+  var letters = 0;
+  for (final title in titles) {
+    final letter = letterOf(sortKey(title));
+    if (letter < last) return false;
+    if (letter > last) letters++;
+    last = letter;
+  }
+  return letters >= 3;
+}
+
 /// For each of [indexLetters]: where it starts in a sorted list of titles.
 /// A letter without songs points to the next one that has some (or to the
 /// end of the list).

@@ -1,22 +1,26 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/format.dart';
 import '../../core/theme/ripple_colors.dart';
-import '../../core/utils/alphabet.dart' show foldText;
+import '../../core/utils/alphabet.dart'
+    show foldText, indexLetters, letterOf, runsAToZ, sortKey;
 import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/glow_background.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/search_field.dart';
+import '../home/home_shell.dart' show ShellMetrics;
 import '../player/glow_providers.dart';
 import '../player/mini_player.dart';
 import '../player/player_providers.dart';
 import 'data/song.dart';
 import 'library_screen.dart';
+import 'scroll_handle.dart';
 import 'song_options_sheet.dart';
 
 /// Album / artist / folder / playlist page: big cover, Play + Shuffle,
@@ -84,9 +88,64 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
   final _query = TextEditingController();
   bool _searching = false;
 
+  final _listKey = GlobalKey(); // the songs, under the cover and buttons
+
+  /// How far down the page you are, for the scroll handle.
+  final _spot = ValueNotifier<ScrollSpot>((at: 0, show: false));
+
+  // Is this list A–Z? Worked out once per list, when you hold the handle.
+  List<Song>? _checked;
+  bool _aToZ = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_findSpot);
+  }
+
+  void _findSpot() {
+    if (!mounted) return;
+    final spot = spotOf(_scroll);
+    if (spot != null) _spot.value = spot;
+  }
+
+  void _dragTo(double at) {
+    if (_scroll.positions.length != 1) return;
+    _scroll.jumpTo(at * _scroll.position.maxScrollExtent);
+  }
+
+  /// For the bubble beside the handle: the letter of the first song on
+  /// screen, or its place in lists with an order of their own (playlists).
+  HandleLabel _whereAmI(List<int> shown) {
+    final list = _listKey.currentContext?.findRenderObject();
+    if (shown.isEmpty ||
+        _scroll.positions.length != 1 ||
+        list is! RenderSliver ||
+        !list.attached) {
+      return (text: '', tick: false);
+    }
+    final songs = widget.songs;
+    if (!identical(_checked, songs)) {
+      _checked = songs;
+      _aToZ = runsAToZ(songs.map((s) => s.title));
+    }
+    final past =
+        _scroll.position.pixels +
+        MediaQuery.paddingOf(context).top +
+        8 -
+        list.constraints.precedingScrollExtent;
+    final row = (past / _rowHeight + 0.5).floor().clamp(0, shown.length - 1);
+    if (!_aToZ) return (text: '${row + 1} of ${shown.length}', tick: false);
+    final title = songs[shown[row]].title;
+    return (text: indexLetters[letterOf(sortKey(title))], tick: true);
+  }
+
+  double get _rowHeight => widget.numbered ? numberedRowHeight : songRowHeight;
+
   @override
   void dispose() {
     _scroll.dispose();
+    _spot.dispose();
     _query.dispose();
     super.dispose();
   }
@@ -126,6 +185,8 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
     final top = MediaQuery.paddingOf(context).top;
     final shown = _shown(songs);
     final query = _searching ? _query.text.trim() : '';
+    final handle = shown.length >= ScrollHandle.fromSongs;
+    final bottom = MediaQuery.paddingOf(context).bottom;
 
     return PopScope(
       // Back closes the search first.
@@ -144,111 +205,150 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
           child: WithMiniPlayer(
             // No SafeArea: the page scrolls under the status bar and fades
             // there.
-            child: CustomScrollView(
-              controller: _scroll,
-              primary: false,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              slivers: [
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(20, top + 8, 20, 12),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      children: [
-                        _topBar(c, songs),
-                        // The cover and buttons fold away for the search.
-                        AnimatedCrossFade(
-                          duration: const Duration(milliseconds: 280),
-                          sizeCurve: Curves.easeOutCubic,
-                          crossFadeState: _searching
-                              ? CrossFadeState.showSecond
-                              : CrossFadeState.showFirst,
-                          firstChild: _hero(context),
-                          secondChild: Padding(
-                            padding: const EdgeInsets.only(top: 14, left: 4),
-                            child: SizedBox(
-                              width: double.infinity,
-                              child: Text(
-                                query.isEmpty
-                                    ? 'In $title'
-                                    : '${shown.length} of ${songCount(songs.length)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: c.textPrimary.withValues(alpha: 0.7),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Fires when the page's size changes without scrolling.
+                NotificationListener<ScrollMetricsNotification>(
+                  onNotification: (n) {
+                    if (n.metrics.axis == Axis.vertical) _findSpot();
+                    return false;
+                  },
+                  child: CustomScrollView(
+                    controller: _scroll,
+                    primary: false,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(20, top + 8, 20, 12),
+                        sliver: SliverToBoxAdapter(
+                          child: Column(
+                            children: [
+                              _topBar(c, songs),
+                              // The cover and buttons fold away for the search.
+                              AnimatedCrossFade(
+                                duration: const Duration(milliseconds: 280),
+                                sizeCurve: Curves.easeOutCubic,
+                                crossFadeState: _searching
+                                    ? CrossFadeState.showSecond
+                                    : CrossFadeState.showFirst,
+                                firstChild: _hero(context),
+                                secondChild: Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: 14,
+                                    left: 4,
+                                  ),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    child: Text(
+                                      query.isEmpty
+                                          ? 'In $title'
+                                          : '${shown.length} of ${songCount(songs.length)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: c.textPrimary.withValues(
+                                          alpha: 0.7,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (query.isNotEmpty && shown.isEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
+                            child: Column(
+                              children: [
+                                RippleIcon(
+                                  RippleIcons.search,
+                                  size: 34,
+                                  color: c.textPrimary.withValues(alpha: 0.35),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Nothing for "$query" in here',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    color: c.textSecondary,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                      SliverPadding(
+                        key: _listKey,
+                        // The handle gets a little room beside the song times.
+                        padding: EdgeInsets.fromLTRB(
+                          20,
+                          4,
+                          handle ? ScrollHandle.width : 20,
+                          bottom + 120,
+                        ),
+                        sliver: SliverFixedExtentList.builder(
+                          // No measuring: a jump far down a long list is instant.
+                          itemExtent: _rowHeight,
+                          itemCount: shown.length,
+                          itemBuilder: (context, row) {
+                            final i = shown[row]; // its place in the whole list
+                            final tile = SongTile(
+                              song: songs[i],
+                              number: numbered ? i + 1 : null,
+                              highlight: query,
+                              // Plays on through the whole list from there, also
+                              // when you found it by searching.
+                              onTap: () => handler.playSongs(songs, i),
+                              onLongPress: () => showSongOptions(
+                                context,
+                                ref,
+                                songs[i],
+                                extra: extraActions?.call(i) ?? const [],
+                              ),
+                            );
+                            if (!numbered) return tile;
+                            // Album rows have a thin line between them (design).
+                            return DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: c.textPrimary.withValues(
+                                      alpha: 0.08,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              child: tile,
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                if (query.isNotEmpty && shown.isEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
-                      child: Column(
-                        children: [
-                          RippleIcon(
-                            RippleIcons.search,
-                            size: 34,
-                            color: c.textPrimary.withValues(alpha: 0.35),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'Nothing for "$query" in here',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: c.textSecondary,
-                            ),
-                          ),
-                        ],
+                if (handle)
+                  Positioned(
+                    top: top + 12,
+                    right: 0,
+                    width: ScrollHandle.width,
+                    // Clear of the mini-player.
+                    bottom: bottom + 16 + ShellMetrics.miniPlayerHeight + 12,
+                    child: RepaintBoundary(
+                      child: ScrollHandle(
+                        spot: _spot,
+                        onDrag: _dragTo,
+                        label: () => _whereAmI(shown),
                       ),
                     ),
                   ),
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    20,
-                    4,
-                    20,
-                    MediaQuery.paddingOf(context).bottom + 120,
-                  ),
-                  sliver: SliverList.builder(
-                    itemCount: shown.length,
-                    itemBuilder: (context, row) {
-                      final i = shown[row]; // its place in the whole list
-                      final tile = SongTile(
-                        song: songs[i],
-                        number: numbered ? i + 1 : null,
-                        highlight: query,
-                        // Plays on through the whole list from there, also
-                        // when you found it by searching.
-                        onTap: () => handler.playSongs(songs, i),
-                        onLongPress: () => showSongOptions(
-                          context,
-                          ref,
-                          songs[i],
-                          extra: extraActions?.call(i) ?? const [],
-                        ),
-                      );
-                      if (!numbered) return tile;
-                      // Album rows have a thin line between them (design).
-                      return DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(
-                              color: c.textPrimary.withValues(alpha: 0.08),
-                            ),
-                          ),
-                        ),
-                        child: tile,
-                      );
-                    },
-                  ),
-                ),
               ],
             ),
           ),

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/app_database.dart';
 import '../../core/database/database_provider.dart';
+import '../library/data/song.dart' show SongSort;
 import 'app_settings.dart';
 
 /// Settings loaded in main.dart before the first frame, so the app
@@ -40,6 +41,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setLongDistance(bool on) {
     state = state.copyWith(longDistance: on);
     _db.writeValue('settings.longDistance', '$on');
+  }
+
+  void setSongSort(SongSort sort) {
+    state = state.copyWith(songSort: sort);
+    _db.writeValue('settings.songSort', sort.name);
   }
 }
 

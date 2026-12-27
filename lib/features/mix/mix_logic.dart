@@ -35,6 +35,12 @@ String slotOf(DateTime t) {
   return '${day.year}-${day.month}-${day.day}-${DayPart.at(t).name}';
 }
 
+/// The day a mix is for, like "2026-12-24". It starts at five, not midnight.
+String dayOf(DateTime t) {
+  final slot = slotOf(t);
+  return slot.substring(0, slot.lastIndexOf('-'));
+}
+
 /// When the next mix is due.
 DateTime nextSlotAfter(DateTime t) {
   for (final part in DayPart.values) {
@@ -137,6 +143,10 @@ enum MixKind {
 
   const MixKind(this.label);
   final String label;
+
+  /// What a mix made at [t] is for, and it stays until that's over: the usual
+  /// one a part of the day, the others the whole day.
+  String slotAt(DateTime t) => this == now ? slotOf(t) : dayOf(t);
 }
 
 /// Why a song is in the mix.
@@ -156,6 +166,9 @@ const kMixRemember = 4;
 /// [recent]: the songs of earlier mixes, the newest first. They come back
 /// less easily, so tomorrow's mix isn't today's again.
 ///
+/// [elsewhere]: the songs of the other mixes you have now. They come less
+/// easily too, so the mixes aren't all alike.
+///
 /// Empty when there's nothing (or, for "Missed" and "New to you", too
 /// little) to make it from.
 List<(Song, MixWhy)> pickMix({
@@ -166,6 +179,7 @@ List<(Song, MixWhy)> pickMix({
   required int seed,
   MixKind kind = MixKind.now,
   List<Set<int>> recent = const [],
+  Set<int> elsewhere = const {},
 }) {
   final random = Random(seed);
   final part = DayPart.at(now);
@@ -188,7 +202,7 @@ List<(Song, MixWhy)> pickMix({
 
   // In the last mix, or the ones before it: 1, 0.5, 0.33…, added up.
   double seen(int id) {
-    var sum = 0.0;
+    var sum = elsewhere.contains(id) ? 0.6 : 0.0;
     for (final (i, mix) in recent.indexed) {
       if (mix.contains(id)) sum += 1 / (i + 1);
     }

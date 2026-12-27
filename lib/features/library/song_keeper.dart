@@ -76,7 +76,8 @@ class SongKeeper {
         await db.forgetAllLyrics();
         await db.writeValue('last.queue', '[]');
         await db.writeValue('mix.now', '');
-        await db.writeValue('mix.recent', '');
+        await db.writeValue('mix.all', '');
+        await db.writeValue('mix.recents', '');
       }
       final cards = writeCards(match.cards);
       if (cards != raw) await db.writeValue(_cardsKey, cards);
@@ -91,6 +92,6 @@ class SongKeeper {
       '${match.rebuilt ? '. Android numbered all songs anew' : ''}',
     );
     await _ref.read(habitsProvider.notifier).renumber(match.moves);
-    if (match.rebuilt) _ref.invalidate(mixProvider);
+    if (match.rebuilt) _ref.invalidate(mixesProvider);
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripple/core/utils/alphabet.dart';
 import 'package:ripple/features/library/data/song.dart';
 import 'package:ripple/features/mix/mix_logic.dart';
+import 'package:ripple/features/mix/mix_stack.dart' show stackDepth;
 
 Song song(int id, {String title = 'Song', String? artist, int minutes = 4}) =>
     Song(
@@ -37,6 +38,33 @@ void main() {
     );
     expect(nextSlotAfter(DateTime(2026, 12, 31, 23)), DateTime(2027, 1, 1, 5));
     expect(nextSlotAfter(DateTime(2027, 1, 1, 2)), DateTime(2027, 1, 1, 5));
+  });
+
+  test('the usual mix lasts a part of the day, the others a day', () {
+    final evening = DateTime(2026, 12, 24, 20);
+    final lateNight = DateTime(2026, 12, 25, 2);
+    final morning = DateTime(2026, 12, 25, 8);
+    expect(MixKind.now.slotAt(evening), '2026-12-24-evening');
+    for (final kind in [MixKind.loved, MixKind.missed, MixKind.fresh]) {
+      expect(kind.slotAt(evening), '2026-12-24');
+      expect(kind.slotAt(lateNight), '2026-12-24');
+      expect(kind.slotAt(morning), '2026-12-25');
+    }
+  });
+
+  test('the stack: every card has its place, whichever way you swipe', () {
+    // Standing still: 0 in front, the others behind it in turn.
+    expect([for (var i = 0; i < 4; i++) stackDepth(i, 0, 4)], [0, 1, 2, 3]);
+    expect([for (var i = 0; i < 4; i++) stackDepth(i, 1, 4)], [3, 0, 1, 2]);
+    // Halfway to the next: the first is leaving, the second comes up.
+    expect(stackDepth(0, 0.5, 4), -0.5);
+    expect(stackDepth(1, 0.5, 4), 0.5);
+    // Halfway back from the first: the last one comes in from the left.
+    expect(stackDepth(3, -0.5, 4), -0.5);
+    expect(stackDepth(0, -0.5, 4), 0.5);
+    // Two cards, and far along.
+    expect(stackDepth(0, 0.25, 2), -0.25);
+    expect(stackDepth(1, 41, 2), 0);
   });
 
   test('habits are saved and read back; old plays fade', () {
@@ -143,6 +171,29 @@ void main() {
         };
         same += next([first]).intersection(first).length;
         sameWithout += next(const []).intersection(first).length;
+      }
+      expect(same, lessThan(sameWithout));
+    });
+
+    test('the usual mix picks around the songs in the others', () {
+      var same = 0, sameWithout = 0;
+      for (var seed = 0; seed < 30; seed++) {
+        final loved = {
+          for (final (s, _) in pick(MixKind.loved, seed: seed)) s.id,
+        };
+        Set<int> usual(Set<int> elsewhere) => {
+          for (final (s, _) in pickMix(
+            songs: songs,
+            habits: habits,
+            favourites: const {},
+            now: now,
+            seed: seed + 100,
+            elsewhere: elsewhere,
+          ))
+            s.id,
+        };
+        same += usual(loved).intersection(loved).length;
+        sameWithout += usual(const {}).intersection(loved).length;
       }
       expect(same, lessThan(sameWithout));
     });

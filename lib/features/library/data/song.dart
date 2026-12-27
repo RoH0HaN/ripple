@@ -53,6 +53,26 @@ class Song {
   }
 }
 
+/// The order of the Songs tab. Saved by name: never rename one.
+enum SongSort {
+  title('A–Z'),
+  added('Recently added');
+
+  const SongSort(this.label);
+  final String label;
+}
+
+/// A copy of [songs], the newest on this phone first. Songs that arrived in
+/// the same second (copied together) keep the order they came in.
+List<Song> newestFirst(List<Song> songs) {
+  final rows = [for (final (i, song) in songs.indexed) (song: song, at: i)];
+  rows.sort((a, b) {
+    final date = b.song.dateAdded.compareTo(a.song.dateAdded);
+    return date != 0 ? date : a.at.compareTo(b.at);
+  });
+  return [for (final r in rows) r.song];
+}
+
 /// The same songs, with the same details? (In any order.)
 bool sameSongs(List<Song> a, List<Song> b) {
   if (a.length != b.length) return false;

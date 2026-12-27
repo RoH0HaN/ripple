@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/database/app_database.dart';
+import '../library/data/song.dart' show SongSort;
 
 /// The accent colours, around the colour wheel. Each has a shade for dark mode
 /// and a deeper one for light mode, so it's readable on both. Saved by name:
@@ -33,6 +34,7 @@ class AppSettings {
     this.hideShortAudio = true,
     this.followArt = true,
     this.longDistance = false,
+    this.songSort = SongSort.title,
   });
 
   final ThemeMode themeMode;
@@ -44,12 +46,16 @@ class AppSettings {
   /// (Premium). Off = direct connections only.
   final bool longDistance;
 
+  /// The order of the Songs tab.
+  final SongSort songSort;
+
   AppSettings copyWith({
     ThemeMode? themeMode,
     AccentChoice? accent,
     bool? hideShortAudio,
     bool? followArt,
     bool? longDistance,
+    SongSort? songSort,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -57,6 +63,7 @@ class AppSettings {
       hideShortAudio: hideShortAudio ?? this.hideShortAudio,
       followArt: followArt ?? this.followArt,
       longDistance: longDistance ?? this.longDistance,
+      songSort: songSort ?? this.songSort,
     );
   }
 
@@ -79,6 +86,11 @@ class AppSettings {
       hideShortAudio: await db.readValue('settings.hideShort') != 'false',
       followArt: await db.readValue('settings.followArt') != 'false',
       longDistance: await db.readValue('settings.longDistance') == 'true',
+      songSort: byName(
+        SongSort.values,
+        await db.readValue('settings.songSort'),
+        SongSort.title,
+      ),
     );
   }
 }

@@ -8,7 +8,6 @@ import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/ripple_icons.dart';
-import '../../core/widgets/surfaces.dart';
 import '../library/collection_screen.dart';
 import '../library/library_providers.dart';
 import '../library/playlist_screen.dart';
@@ -17,13 +16,14 @@ import 'mix_logic.dart';
 import 'mix_providers.dart';
 import 'mix_widgets.dart';
 
-/// Your mix: like a playlist page, but it changes through the day until you
-/// save it as a real playlist.
+/// One of your mixes: like a playlist page, but it changes by itself until
+/// you save it as a real playlist.
 class MixScreen extends ConsumerStatefulWidget {
-  const MixScreen({super.key});
+  const MixScreen({super.key, required this.kind});
+  final MixKind kind;
 
-  static Route<void> route() =>
-      CupertinoPageRoute(builder: (_) => const MixScreen());
+  static Route<void> route(MixKind kind) =>
+      CupertinoPageRoute(builder: (_) => MixScreen(kind: kind));
 
   @override
   ConsumerState<MixScreen> createState() => _MixScreenState();
@@ -31,6 +31,7 @@ class MixScreen extends ConsumerStatefulWidget {
 
 class _MixScreenState extends ConsumerState<MixScreen> {
   bool _busy = false;
+  Mix? _last; // still shown if there's suddenly too little for a new one
 
   Future<void> _run(Future<void> Function() job) async {
     if (_busy) return;
@@ -49,16 +50,16 @@ class _MixScreenState extends ConsumerState<MixScreen> {
 
   Future<void> _save(String name) => _run(() async {
     HapticFeedback.mediumImpact();
-    final id = await ref.read(mixProvider.notifier).save();
+    final id = await ref.read(mixesProvider.notifier).save(widget.kind);
     if (id == null || !mounted) return;
     showToast(context, 'Saved "$name" to your playlists');
   });
 
-  Future<void> _another([MixKind? kind]) => _run(() async {
-    if (kind == null) HapticFeedback.lightImpact();
-    final made = await ref.read(mixProvider.notifier).another(kind);
+  Future<void> _another() => _run(() async {
+    HapticFeedback.lightImpact();
+    final made = await ref.read(mixesProvider.notifier).another(widget.kind);
     if (made || !mounted) return;
-    showToast(context, switch (kind) {
+    showToast(context, switch (widget.kind) {
       MixKind.missed => 'You haven\'t been away from any songs long enough',
       MixKind.fresh => 'You already know nearly everything here',
       _ => 'There are too few songs for that one yet',
@@ -67,7 +68,7 @@ class _MixScreenState extends ConsumerState<MixScreen> {
 
   void _menu() => showActionSheet(
     context,
-    title: 'Your mix',
+    title: 'Your mixes',
     message: 'Made on this phone, from what you play here',
     actions: [
       sheetAction(RippleIcons.refresh, 'Start over', () async {
@@ -80,7 +81,7 @@ class _MixScreenState extends ConsumerState<MixScreen> {
           action: 'Forget',
         );
         if (!ok || !mounted) return;
-        final notifier = ref.read(mixProvider.notifier);
+        final notifier = ref.read(mixesProvider.notifier);
         Navigator.of(context).pop();
         await notifier.startOver();
       }, destructive: true),
@@ -89,8 +90,9 @@ class _MixScreenState extends ConsumerState<MixScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final mix = ref.watch(mixProvider).value;
-    if (mix == null) return const Scaffold(); // closing after "Start over"
+    final mix = ref.watch(mixesProvider).value?[widget.kind] ?? _last;
+    if (mix == null) return const Scaffold();
+    _last = mix;
     final c = context.colors;
 
     // Saved, and that playlist is still there?
@@ -125,26 +127,6 @@ class _MixScreenState extends ConsumerState<MixScreen> {
       below: Column(
         children: [
           const SizedBox(height: 14),
-          // Which mix? Tapping the one you're on makes no change.
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final kind in MixKind.values)
-                // (A chip fills its row unless it's told not to.)
-                IntrinsicWidth(
-                  child: FilterChipPill(
-                    label: kind.label,
-                    selected: kind == mix.kind,
-                    onTap: () {
-                      if (kind != mix.kind) _another(kind);
-                    },
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
@@ -175,7 +157,10 @@ class _MixScreenState extends ConsumerState<MixScreen> {
                 : [
                     // What's in it, when it's made of several things.
                     if (mix.counts.length > 1) '${mixRecipe(mix.counts)}.',
-                    'It changes by itself through the day. Save it to keep it.',
+                    mix.kind == MixKind.now
+                        ? 'It changes by itself through the day. Save it to '
+                              'keep it.'
+                        : 'It changes every day. Save it to keep it.',
                   ].join(' '),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: c.textSecondary),

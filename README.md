@@ -57,7 +57,7 @@ No speaker? You have five. **Jam** turns up to 5 phones into one. You're the DJ,
 
 <img src="docs/readme/mix.jpg" alt="Your mix: made on your phone from what you love, with names like Umbrella for Two and Midnight Cookies" width="100%" />
 
-Ripple notices what you play, what you skip, and when. Then it makes you a mix for the **morning**, the **afternoon**, the **evening** and the **night**: your favourites, songs you forgot you loved, and a few new ones. Love one? Save it as a playlist.
+Ripple notices what you play, what you skip, and when. Then it makes you a mix for the **morning**, the **afternoon**, the **evening** and the **night**: your favourites, songs you forgot you loved, and a few new ones. Three more are waiting right behind it: your most loved songs, the ones you miss, and the ones you've never really heard. Swipe through them like a stack of cards. Love one? Save it as a playlist.
 
 It all happens **on your phone**. Nobody else ever sees it, not even me.
 
@@ -81,7 +81,7 @@ It all happens **on your phone**. Nobody else ever sees it, not even me.
     </td>
     <td width="33%" valign="top">
       <h4>Find it fast</h4>
-      Slide along A to Z, or search inside any playlist, folder, album or artist.
+      Slide along A to Z, see what you added last, or search inside any playlist, folder, album or artist.
     </td>
   </tr>
   <tr>

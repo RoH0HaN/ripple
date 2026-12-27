@@ -10,6 +10,7 @@ import '../../core/database/app_database.dart';
 import 'data/media_store_source.dart';
 import 'data/collections.dart';
 import 'data/song.dart';
+import 'scroll_handle.dart' show ScrollHandle;
 import 'song_keeper.dart';
 
 enum MediaAccess { granted, denied, permanentlyDenied }
@@ -99,9 +100,22 @@ List<Song> _all(Ref ref) => ref.watch(songsProvider).value ?? const [];
 // ---------- Grouped + filtered lists ----------
 // Each one recalculates only when the songs or the search text change.
 
+final songSortProvider = Provider<SongSort>(
+  (ref) => ref.watch(settingsProvider.select((s) => s.songSort)),
+);
+
+/// The Songs tab's songs, in the order you picked. (Everything else keeps
+/// using A–Z.)
+final sortedSongsProvider = Provider<List<Song>>(
+  (ref) => switch (ref.watch(songSortProvider)) {
+    SongSort.title => _all(ref),
+    SongSort.added => newestFirst(_all(ref)),
+  },
+);
+
 final filteredSongsProvider = Provider<List<Song>>((ref) {
   final q = _q(ref);
-  final songs = _all(ref);
+  final songs = ref.watch(sortedSongsProvider);
   if (q.isEmpty) return songs;
   return songs
       .where(
@@ -114,12 +128,25 @@ final filteredSongsProvider = Provider<List<Song>>((ref) {
 });
 
 /// The A–Z bar on the Songs tab: where each letter starts in the list.
-/// null = no bar (searching, or too few songs to need one).
+/// null = no bar (searching, not in A–Z order, or too few songs to need one).
 final songLettersProvider = Provider<List<int>?>((ref) {
+  if (ref.watch(songSortProvider) != SongSort.title) return null;
   final songs = _all(ref);
   if (_q(ref).isNotEmpty || songs.length < 20) return null;
   return letterStarts(songs.map((s) => s.title));
 });
+
+/// A long list of songs without the A–Z bar gets a plain scroll handle.
+final songHandleProvider = Provider<bool>(
+  (ref) => switch (ref.watch(libraryTabProvider)) {
+    LibraryTab.songs =>
+      ref.watch(songLettersProvider) == null &&
+          ref.watch(filteredSongsProvider).length >= ScrollHandle.fromSongs,
+    LibraryTab.favourites =>
+      ref.watch(favouriteSongsProvider).length >= ScrollHandle.fromSongs,
+    _ => false,
+  },
+);
 
 final albumsProvider = Provider<List<Album>>((ref) => groupAlbums(_all(ref)));
 final artistsProvider = Provider<List<Artist>>(

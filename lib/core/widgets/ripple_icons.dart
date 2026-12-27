@@ -49,6 +49,7 @@ class RippleIcons {
 
   // ---------- General ----------
   static const search = CupertinoIcons.search;
+  static const sort = CupertinoIcons.arrow_up_arrow_down;
   static const back = CupertinoIcons.chevron_back;
   static const chevronDown = CupertinoIcons.chevron_down;
   static const chevronRight = CupertinoIcons.chevron_forward;

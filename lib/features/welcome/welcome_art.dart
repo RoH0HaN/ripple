@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +8,7 @@ import '../../core/widgets/glass.dart';
 import '../../core/widgets/ripple_icons.dart';
 import '../../core/widgets/ripple_logo.dart';
 import '../../core/widgets/ripple_waves.dart';
+import '../mix/mix_stack.dart' show stackDepth;
 
 /// The moving pictures of the welcome tour. Each one is drawn for a
 /// 320 × 320 space (the page scales it down on small phones) and made of
@@ -137,120 +137,182 @@ class PlayerArt extends StatelessWidget {
   );
 }
 
-// ---------------- 3 · Your mix ----------------
+// ---------------- 3 · Your mixes ----------------
 
-/// Four covers that make one mix, and its name, which keeps changing.
-class MixArt extends StatefulWidget {
+typedef _MixCardLook = ({String kind, String name, String seeds, Color color});
+
+/// The four mixes in their stack, like in the library: every few seconds
+/// the front one glides away and the next comes up.
+class MixArt extends StatelessWidget {
   const MixArt({super.key});
 
+  static const _mixes = <_MixCardLook>[
+    (
+      kind: 'YOUR EVENING MIX',
+      name: 'Fairy Lights On',
+      seeds: 'fabe',
+      color: RippleColors.glowPink,
+    ),
+    (
+      kind: 'MOST LOVED',
+      name: 'The Good Stuff',
+      seeds: 'bdca',
+      color: RippleColors.glowPeach,
+    ),
+    (
+      kind: 'MISSED',
+      name: 'Hello Again, You',
+      seeds: 'cefd',
+      color: RippleColors.glowTeal,
+    ),
+    (
+      kind: 'NEW TO YOU',
+      name: 'Tiny Adventures',
+      seeds: 'eacb',
+      color: RippleColors.glowViolet,
+    ),
+  ];
+
+  static const _width = 212.0;
+  static const _peek = 15.0; // how far each card sticks out below
+
   @override
-  State<MixArt> createState() => _MixArtState();
+  Widget build(BuildContext context) {
+    // Made once, not at every frame.
+    final faces = [
+      for (final mix in _mixes) RepaintBoundary(child: _MixArtFace(mix: mix)),
+    ];
+    return _Loop(
+      period: Duration(milliseconds: 2600 * _mixes.length),
+      builder: (context, t) {
+        // It rests on each card, then glides on to the next.
+        final turns = t * _mixes.length;
+        final card = turns.floor();
+        final glide = ((turns - card - 0.68) / 0.32).clamp(0.0, 1.0);
+        final at = card + Curves.easeInOutCubic.transform(glide);
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 2 * _peek),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: _cards(context, faces, at),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// The cards from back to front.
+  static List<Widget> _cards(
+    BuildContext context,
+    List<Widget> faces,
+    double at,
+  ) {
+    final c = context.colors;
+    final n = faces.length;
+    final cards = <({double depth, Widget card})>[];
+    for (var i = 0; i < n; i++) {
+      final depth = stackDepth(i, at, n);
+      if (depth >= 3) continue; // the fourth is out of sight
+      final back = depth.clamp(0.0, 2.0);
+      final out = depth < 0 ? depth : 0.0;
+      // The last one fades in; a leaving one fades out at the end.
+      final show = depth > 2 ? 3 - depth : (1 + out) * 3;
+      Color tint(double strength) => Color.alphaBlend(
+        c.glass,
+        Color.alphaBlend(
+          _mixes[i].color.withValues(alpha: strength),
+          c.background,
+        ),
+      );
+      cards.add((
+        depth: depth,
+        card: Transform.translate(
+          key: ValueKey(i),
+          offset: Offset(out * (_width + 70), back * _peek),
+          child: Transform.rotate(
+            angle: out * 0.16,
+            child: Transform.scale(
+              scale: 1 - back * 0.07,
+              alignment: Alignment.bottomCenter,
+              child: Opacity(
+                opacity: show.clamp(0.0, 1.0),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(color: c.glassEdge),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [tint(0.5), tint(0.28)],
+                    ),
+                  ),
+                  // Only the front card shows what's on it.
+                  child: Opacity(
+                    opacity: (1 - back * 1.6).clamp(0.0, 1.0),
+                    child: faces[i],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+    }
+    cards.sort((a, b) => b.depth.compareTo(a.depth));
+    return [for (final card in cards) card.card];
+  }
 }
 
-class _MixArtState extends State<MixArt> {
-  static const _names = [
-    'Umbrella for Two',
-    'Midnight Cookies',
-    'Heart Eyes Only',
-    'Five More Minutes',
-    'Kitchen Disco',
-  ];
-  int _at = 0;
-  late final Timer _timer = Timer.periodic(
-    const Duration(milliseconds: 2400),
-    (_) => setState(() => _at++),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _timer; // starts it
-  }
-
-  @override
-  void dispose() {
-    _timer.cancel();
-    super.dispose();
-  }
+/// What's on one of those cards: four covers, which mix it is, its name.
+class _MixArtFace extends StatelessWidget {
+  const _MixArtFace({required this.mix});
+  final _MixCardLook mix;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final name = _names[_at % _names.length];
-    // Another four covers with every name.
-    Widget tile(int i) => AnimatedSwitcher(
-      duration: Duration(milliseconds: 420 + i * 120),
-      child: DefaultCover(
-        key: ValueKey('$_at-$i'),
-        seed: String.fromCharCode(97 + (_at * 3 + i) % 6),
-        size: 96,
-        radius: 0,
-      ),
-    );
-    return Center(
-      child: _Panel(
+    Widget tile(int i) => DefaultCover(seed: mix.seeds[i], size: 90, radius: 0);
+    return SizedBox(
+      width: MixArt._width,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 15, 14, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(22),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [tile(0), tile(1)],
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [tile(2), tile(3)],
-                  ),
-                ],
+              borderRadius: BorderRadius.circular(18),
+              child: SizedBox(
+                width: 180,
+                child: Column(
+                  children: [
+                    Row(children: [tile(0), tile(1)]),
+                    Row(children: [tile(2), tile(3)]),
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                RippleIcon(RippleIcons.sparkles, size: 14, color: c.accent),
-                const SizedBox(width: 6),
-                Text(
-                  'YOUR MIX',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.9,
-                    color: c.textSecondary,
-                  ),
-                ),
-              ],
+            const SizedBox(height: 13),
+            Text(
+              mix.kind,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.9,
+                color: c.textSecondary,
+              ),
             ),
-            const SizedBox(height: 4),
-            SizedBox(
-              width: 210,
-              height: 26,
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 420),
-                transitionBuilder: (child, a) => FadeTransition(
-                  opacity: a,
-                  child: SlideTransition(
-                    position: Tween(
-                      begin: const Offset(0, 0.4),
-                      end: Offset.zero,
-                    ).animate(a),
-                    child: child,
-                  ),
-                ),
-                child: Text(
-                  name,
-                  key: ValueKey(name),
-                  maxLines: 1,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
-                ),
+            const SizedBox(height: 3),
+            Text(
+              mix.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
               ),
             ),
           ],
