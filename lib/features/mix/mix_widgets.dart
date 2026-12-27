@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/utils/format.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/artwork_image.dart';
 import '../../core/widgets/default_cover.dart';
@@ -139,7 +140,7 @@ class MixCard extends ConsumerWidget {
                       const SizedBox(height: 2),
                       Text(
                         [
-                          '${mix.songs.length} songs',
+                          songCount(mix.songs.length),
                           if (artists.isNotEmpty) artists,
                         ].join(' · '),
                         maxLines: 1,

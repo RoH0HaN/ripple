@@ -22,6 +22,7 @@ import '../library/data/media_store_source.dart';
 import '../library/data/song.dart';
 import '../library/library_providers.dart';
 import '../library/library_screen.dart';
+import '../library/song_keeper.dart';
 import '../mix/habits.dart';
 import '../player/glow_providers.dart';
 import '../player/mini_player.dart';
@@ -232,6 +233,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     ref.read(equalizerProvider);
     // Starts noticing what you like, for your mix (it only watches).
     ref.read(habitsProvider);
+    // Keeps playlists and favourites with the right songs.
+    final keeper = ref.read(songKeeperProvider);
+    ref.listenManual(songsProvider, (_, next) {
+      if (next.hasValue && !next.isLoading && !next.hasError) keeper.check();
+    }, fireImmediately: true);
+    ref.listenManual(favouriteIdsProvider, (_, _) => keeper.changed());
+    ref.listenManual(playlistSongsProvider, (_, _) => keeper.changed());
     // Signed in (now or at start-up): let the Worker know where to send invites.
     ref.listenManual(authUserProvider, (_, next) {
       final user = next.value;

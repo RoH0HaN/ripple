@@ -499,8 +499,7 @@ class _TabContent extends ConsumerWidget {
       case LibraryTab.playlists:
         final playlists =
             ref.watch(playlistsProvider).value ?? const <Playlist>[];
-        final counts =
-            ref.watch(playlistCountsProvider).value ?? const <int, int>{};
+        final counts = ref.watch(playlistCountsProvider);
         sliver = SliverList.builder(
           itemCount: playlists.length + 1,
           itemBuilder: (context, i) {
@@ -526,7 +525,7 @@ class _TabContent extends ConsumerWidget {
             return _RowTile(
               leading: DefaultCover(seed: p.name, size: 52, radius: 14),
               title: p.name,
-              subtitle: '${counts[p.id] ?? 0} songs',
+              subtitle: songCount(counts[p.id] ?? 0),
               onTap: () =>
                   Navigator.of(context).push(PlaylistScreen.route(p.id)),
             );
@@ -555,7 +554,7 @@ class _TabContent extends ConsumerWidget {
                       CollectionScreen.route(
                         coverSongId: a.songs.first.id,
                         title: a.title,
-                        subtitle: '${a.artist} · ${a.songs.length} songs',
+                        subtitle: '${a.artist} · ${songCount(a.songs.length)}',
                         songs: a.songs,
                         numbered: true,
                       ),
@@ -580,12 +579,12 @@ class _TabContent extends ConsumerWidget {
                       radius: 26,
                     ),
                     title: a.name,
-                    subtitle: '${a.songs.length} songs',
+                    subtitle: songCount(a.songs.length),
                     onTap: () => Navigator.of(context).push(
                       CollectionScreen.route(
                         coverSongId: a.songs.first.id,
                         title: a.name,
-                        subtitle: 'Artist · ${a.songs.length} songs',
+                        subtitle: 'Artist · ${songCount(a.songs.length)}',
                         songs: a.songs,
                         round: true,
                       ),
@@ -613,12 +612,12 @@ class _TabContent extends ConsumerWidget {
                       ),
                     ),
                     title: f.name,
-                    subtitle: '${f.songs.length} songs · ${f.path}',
+                    subtitle: '${songCount(f.songs.length)} · ${f.path}',
                     onTap: () => Navigator.of(context).push(
                       CollectionScreen.route(
                         coverSongId: f.songs.first.id,
                         title: f.name,
-                        subtitle: 'Folder · ${f.songs.length} songs',
+                        subtitle: 'Folder · ${songCount(f.songs.length)}',
                         songs: f.songs,
                       ),
                     ),

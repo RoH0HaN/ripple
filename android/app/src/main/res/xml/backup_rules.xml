@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. (Newer: data_extraction_rules.xml)
+    What Android may copy to the user's own Google account, or to their new
+    phone: only Ripple's database (playlists, favourites, settings, habits).
+    Not the sign-in (it belongs to one phone), and not downloaded updates
+    (one of them is over Android's limit of 25 MB and would stop the backup).
+    PRIVACY.md says this too: keep them the same.
+-->
+<full-backup-content>
+    <include domain="root" path="app_flutter/ripple.sqlite" />
+    <include domain="root" path="app_flutter/ripple.sqlite-wal" />
+    <include domain="root" path="app_flutter/ripple.sqlite-journal" />
+</full-backup-content>

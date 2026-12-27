@@ -147,6 +147,19 @@ class HabitsNotifier extends Notifier<Habits> {
     }
   }
 
+  /// Songs got other numbers (song_keeper.dart): old → new.
+  Future<void> renumber(Map<int, int> moves) {
+    final songs = <int, SongHabit>{};
+    for (final e in state.songs.entries) {
+      final id = moves[e.key] ?? e.key;
+      final there = songs[id];
+      // Two copies became one song: keep the one you played more.
+      if (there == null || there.plays < e.value.plays) songs[id] = e.value;
+    }
+    state = Habits(loaded: state.loaded, songs: songs);
+    return _save();
+  }
+
   /// "Start over": forget everything it learned.
   Future<void> forget() {
     state = const Habits(loaded: true);

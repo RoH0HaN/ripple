@@ -230,7 +230,7 @@ Future<void> showSongOptions(
             CollectionScreen.route(
               coverSongId: album.songs.first.id,
               title: album.title,
-              subtitle: '${album.artist} · ${album.songs.length} songs',
+              subtitle: '${album.artist} · ${songCount(album.songs.length)}',
               songs: album.songs,
               numbered: true,
             ),
@@ -244,7 +244,7 @@ Future<void> showSongOptions(
             CollectionScreen.route(
               coverSongId: artist.songs.first.id,
               title: artist.name,
-              subtitle: 'Artist · ${artist.songs.length} songs',
+              subtitle: 'Artist · ${songCount(artist.songs.length)}',
               songs: artist.songs,
               round: true,
             ),

@@ -16,7 +16,9 @@ Ripple is a music player for Android made by Rohan Debnath ("I", "me"). This pol
 
 ## Information that stays on your phone
 
-To play your music, Ripple reads the audio files on your phone and keeps a small local database with song details, cover thumbnails, favourites, playlists, saved positions, your settings, and which songs you play or skip and at what time of day (to make your mix; you can erase this from the mix's ⋯ menu). All of this stays on your phone and is removed when you uninstall Ripple.
+To play your music, Ripple reads the audio files on your phone and keeps a small local database with song details, cover thumbnails, favourites, playlists, saved positions, your settings, and which songs you play or skip and at what time of day (to make your mix; you can erase this from the mix's ⋯ menu). Ripple doesn't send this database to me or anyone else (the sections below say what is shared when you use lyrics, Listen Together or Jam), and it is removed from your phone when you uninstall Ripple.
+
+**Android's backup:** if backup is switched on in your phone's settings, Android may save a copy of this database to **your own Google account**, or move it to your new phone when you set it up, so you don't lose your playlists. The music itself, your sign-in and covers are not included. This copy is between you and Google; I can't see it. You can switch it off or delete it in your phone's settings, under Google → Backup.
 
 ## Information used for Listen Together
 
@@ -76,6 +78,7 @@ Each of these services may see your phone's network address when Ripple connects
 - **Premium records:** for as long as your Premium lasts, and afterwards as a record of the codes you used.
 - **Push addresses:** until you sign out, uninstall Ripple, or the address expires.
 - **Crash reports:** 90 days.
+- **Android's backup of your playlists and settings:** until you delete it from your Google account, or Google removes it.
 - **Your Firebase account:** until you delete it.
 
 ## Your choices and rights

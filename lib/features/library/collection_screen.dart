@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/utils/format.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/utils/alphabet.dart' show foldText;
 import '../../core/widgets/artwork_image.dart';
@@ -169,7 +170,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
                               child: Text(
                                 query.isEmpty
                                     ? 'In $title'
-                                    : '${shown.length} of ${songs.length} songs',
+                                    : '${shown.length} of ${songCount(songs.length)}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -291,7 +292,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
                   child: RippleSearchField(
                     controller: _query,
                     onChanged: (_) => setState(() {}),
-                    hint: 'Search ${songs.length} songs',
+                    hint: 'Search ${songCount(songs.length)}',
                     autofocus: true,
                   ),
                 ),

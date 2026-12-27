@@ -161,17 +161,15 @@ class AppDatabase extends _$AppDatabase {
     playlists,
   )..orderBy([(p) => OrderingTerm.desc(p.createdAt)])).watch();
 
-  /// playlistId → number of songs. A raw SQL query: drift lets you write SQL
-  /// when it's simpler, and still keeps it live via `readsFrom`.
-  Stream<Map<int, int>> watchPlaylistCounts() =>
-      customSelect(
-        'SELECT playlist_id, COUNT(*) AS n FROM playlist_entries GROUP BY playlist_id',
-        readsFrom: {playlistEntries},
-      ).watch().map(
-        (rows) => {
-          for (final r in rows) r.read<int>('playlist_id'): r.read<int>('n'),
-        },
-      );
+  /// playlistId → the songs in it, also ones that aren't on the phone now.
+  Stream<Map<int, List<int>>> watchPlaylistSongs() =>
+      select(playlistEntries).watch().map((entries) {
+        final songs = <int, List<int>>{};
+        for (final e in entries) {
+          (songs[e.playlistId] ??= []).add(e.songId);
+        }
+        return songs;
+      });
 
   Stream<List<PlaylistEntry>> watchPlaylistEntries(int playlistId) =>
       (select(playlistEntries)
@@ -238,6 +236,92 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> removePlaylistEntry(int entryId) =>
       (delete(playlistEntries)..where((e) => e.id.equals(entryId))).go();
+
+  // ---------- Songs with another number (song_keeper.dart) ----------
+
+  /// The number of every song you saved something for.
+  Future<Set<int>> savedSongIds() async {
+    final rows = await customSelect(
+      'SELECT song_id FROM favourites '
+      'UNION SELECT song_id FROM playlist_entries '
+      'UNION SELECT song_id FROM resume_positions',
+    ).get();
+    return {for (final r in rows) r.read<int>('song_id')};
+  }
+
+  /// Favourites and playlists as they are now, for a copy.
+  Future<Map<String, Object>> savedSongs() async => {
+    'at': DateTime.now().toIso8601String(),
+    'favourites': [for (final f in await select(favourites).get()) f.songId],
+    'playlists': [
+      for (final e in await select(playlistEntries).get())
+        [e.playlistId, e.songId, e.position],
+    ],
+  };
+
+  /// Gives songs their new numbers: old → new. In two steps, by way of
+  /// numbers nothing else uses, because one song's new number can be
+  /// another one's old number.
+  Future<void> renumberSongs(Map<int, int> moves) => transaction(() async {
+    const between = -1000000000000;
+    final all = moves.entries.toList();
+
+    Future<void> run(
+      String sql,
+      List<int> values,
+      TableInfo<Table, dynamic> table,
+    ) => customUpdate(
+      sql,
+      variables: [for (final v in values) Variable.withInt(v)],
+      updates: {table},
+    );
+
+    final single = <String, TableInfo<Table, dynamic>>{
+      'favourites': favourites,
+      'resume_positions': resumePositions,
+      'lyrics_cache': lyricsCache,
+    };
+    for (final (i, e) in all.indexed) {
+      final temp = between - i;
+      for (final t in single.entries) {
+        await run('UPDATE ${t.key} SET song_id = ? WHERE song_id = ?', [
+          temp,
+          e.key,
+        ], t.value);
+      }
+      await run('UPDATE playlist_entries SET song_id = ? WHERE song_id = ?', [
+        temp,
+        e.key,
+      ], playlistEntries);
+    }
+    for (final (i, e) in all.indexed) {
+      final temp = between - i;
+      for (final t in single.entries) {
+        // Already there under its new number: that one stays.
+        await run(
+          'UPDATE OR IGNORE ${t.key} SET song_id = ? WHERE song_id = ?',
+          [e.value, temp],
+          t.value,
+        );
+        await run('DELETE FROM ${t.key} WHERE song_id = ?', [temp], t.value);
+      }
+      // The same for a song that is in that playlist twice now.
+      await run(
+        'DELETE FROM playlist_entries WHERE song_id = ? AND EXISTS '
+        '(SELECT 1 FROM playlist_entries AS other '
+        'WHERE other.playlist_id = playlist_entries.playlist_id '
+        'AND other.song_id = ?)',
+        [temp, e.value],
+        playlistEntries,
+      );
+      await run('UPDATE playlist_entries SET song_id = ? WHERE song_id = ?', [
+        e.value,
+        temp,
+      ], playlistEntries);
+    }
+  });
+
+  Future<void> forgetAllLyrics() => delete(lyricsCache).go();
 
   // ---------- Lyrics cache ----------
 

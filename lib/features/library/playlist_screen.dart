@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/utils/format.dart';
 import '../../core/database/app_database.dart';
 import '../../core/database/database_provider.dart';
 import '../../core/theme/ripple_colors.dart';
@@ -37,10 +38,16 @@ class PlaylistScreen extends ConsumerWidget {
         if (byId[e.songId] case final song?) (entry: e, song: song),
     ];
 
+    // Still saved, but the file isn't there now: deleted, hidden, or on a
+    // memory card that's out. It comes back by itself.
+    final missing = byId.isEmpty ? 0 : entries.length - rows.length;
+
     return CollectionScreen(
       coverSongId: rows.isEmpty ? null : rows.first.song.id,
       title: playlist.name,
-      subtitle: 'Playlist · ${rows.length} songs',
+      subtitle:
+          'Playlist · ${songCount(rows.length)}'
+          '${missing > 0 ? ' · $missing not found' : ''}',
       songs: [for (final r in rows) r.song],
       topAction: GestureDetector(
         onTap: () => _showMenu(context, ref, playlist),

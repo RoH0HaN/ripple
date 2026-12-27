@@ -3,6 +3,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/utils/format.dart';
 import '../../core/theme/ripple_colors.dart';
 import '../../core/widgets/dialogs.dart';
 import '../../core/widgets/glass.dart';
@@ -108,7 +109,7 @@ class _MixScreenState extends ConsumerState<MixScreen> {
     return CollectionScreen(
       coverSongId: mix.songs.first.id,
       title: mix.name,
-      subtitle: '$about · ${mix.songs.length} songs',
+      subtitle: '$about · ${songCount(mix.songs.length)}',
       songs: mix.songs,
       cover: (size) =>
           MixCover(name: mix.name, songs: mix.songs, size: size, radius: 28),

@@ -10,6 +10,7 @@ import '../../core/database/app_database.dart';
 import 'data/media_store_source.dart';
 import 'data/collections.dart';
 import 'data/song.dart';
+import 'song_keeper.dart';
 
 enum MediaAccess { granted, denied, permanentlyDenied }
 
@@ -180,6 +181,12 @@ final continueListeningProvider =
 /// run it again, or it would reset whatever is playing.
 final sessionRestoreProvider = FutureProvider<void>((ref) async {
   final songs = await ref.read(songsProvider.future);
+  // First make sure the songs still have the numbers they had. (It never
+  // fails; and however long it takes, your queue doesn't wait for it.)
+  await ref
+      .read(songKeeperProvider)
+      .check()
+      .timeout(const Duration(seconds: 3), onTimeout: () {});
   await ref.read(audioHandlerProvider).restoreLastSession(songs);
 });
 
@@ -210,9 +217,20 @@ final playlistsProvider = StreamProvider<List<Playlist>>(
   (ref) => ref.watch(databaseProvider).watchPlaylists(),
 );
 
-final playlistCountsProvider = StreamProvider<Map<int, int>>(
-  (ref) => ref.watch(databaseProvider).watchPlaylistCounts(),
+final playlistSongsProvider = StreamProvider<Map<int, List<int>>>(
+  (ref) => ref.watch(databaseProvider).watchPlaylistSongs(),
 );
+
+/// How many songs you see in each playlist: like the playlist itself, only
+/// the ones that are on the phone now.
+final playlistCountsProvider = Provider<Map<int, int>>((ref) {
+  final playlists = ref.watch(playlistSongsProvider).value ?? const {};
+  final byId = ref.watch(songsByIdProvider);
+  return {
+    for (final p in playlists.entries)
+      p.key: p.value.where(byId.containsKey).length,
+  };
+});
 
 /// .family = one provider per playlist id: playlistEntriesProvider(5) etc.
 final playlistEntriesProvider = StreamProvider.family<List<PlaylistEntry>, int>(
