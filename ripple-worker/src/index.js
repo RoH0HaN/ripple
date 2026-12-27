@@ -12,6 +12,10 @@
 //   POST /admin/codes/list    → list all promo codes     (needs ADMIN_TOKEN)
 //   POST /admin/codes/delete  → delete one code or all   (needs ADMIN_TOKEN)
 //   POST /admin/premium/revoke → end someone's Premium   (needs ADMIN_TOKEN)
+//   POST /admin/cleanup       → run the hourly clean-up now (needs ADMIN_TOKEN)
+//
+// Every hour (see [triggers] in wrangler.toml) it also deletes what phones
+// left behind: expired invite codes, and Jams and sessions that never ended.
 //
 // Every user request carries the app's Firebase ID token, checked against
 // Google's signature. The app is public, so all decisions happen HERE:
@@ -73,6 +77,8 @@ export default {
           return await asAdmin(request, env, deleteCodes);
         case '/admin/premium/revoke':
           return await asAdmin(request, env, revokePremium);
+        case '/admin/cleanup':
+          return await asAdmin(request, env, async () => json(await cleanUp(env)));
         default:
           return json({ message: 'not found' }, 404);
       }
@@ -80,6 +86,11 @@ export default {
       console.log('Error:', e.stack ?? e.message);
       return json({ message: 'Something went wrong. Try again.' }, 500);
     }
+  },
+
+  // The hourly clean-up.
+  async scheduled(_event, env) {
+    await cleanUp(env);
   },
 };
 
@@ -388,6 +399,102 @@ async function deleteAccount(uid, env) {
   }
   console.log(`Deleted account ${uid} (${names.length} records)`);
   return json({ ok: true });
+}
+
+// ---------------------------------------------------------------- clean-up
+
+const CODE_LIFE_MS = 15 * 60 * 1000; // invite codes work for 10 min, plus some slack
+const LEFTOVER_MS = 24 * 60 * 60 * 1000; // no Jam or session runs this long
+
+// Per run. The free plan allows 50 requests to other services per run;
+// whatever is left over goes an hour later.
+const MAX_CODES = 300;
+const MAX_JAMS = 15;
+const MAX_SESSIONS = 8;
+
+/**
+ * Deletes what phones left behind when Ripple was closed before it could
+ * tidy up: names, photos and network addresses shouldn't stay.
+ */
+async function cleanUp(env) {
+  const codes = await olderThan(env, 'pairCodes', CODE_LIFE_MS, MAX_CODES);
+  if (codes.length) await deleteAll(env, codes.map((d) => d.name));
+
+  // A Jam's guests and their addresses sit below it: Firestore keeps those
+  // when only the Jam itself is deleted, so they go first.
+  const jams = await olderThan(env, 'jams', LEFTOVER_MS, MAX_JAMS);
+  let records = 0;
+  for (const jam of jams) {
+    const below = await everythingBelow(env, jam.name);
+    await deleteAll(env, [...below, jam.name]);
+    records += below.length;
+  }
+
+  // Sessions reuse one name per couple, so a new one may start this very
+  // moment: only delete it if it's still the one we looked at.
+  let sessions = 0;
+  for (const s of await olderThan(env, 'sessions', LEFTOVER_MS, MAX_SESSIONS)) {
+    const below = await everythingBelow(env, s.name);
+    const res = await firestoreRaw(env, ':commit', {
+      writes: [
+        { delete: s.name, currentDocument: { updateTime: s.updateTime } },
+        ...below.slice(0, 400).map((n) => ({ delete: n })),
+      ],
+    });
+    if (res.ok) {
+      sessions++;
+      records += below.length;
+    } else {
+      console.log(`Clean-up: a session was left alone (${res.status}), it just changed`);
+    }
+  }
+
+  const more = codes.length === MAX_CODES || jams.length === MAX_JAMS;
+  console.log(
+    `Clean-up: ${codes.length} invite codes, ${jams.length} Jams, ${sessions} sessions` +
+      ` (${records} records inside)${more ? ', more next time' : ''}`,
+  );
+  return { inviteCodes: codes.length, jams: jams.length, sessions, recordsInside: records, more };
+}
+
+/** Documents of [collection] made longer than [age] ms ago (name, updateTime). */
+async function olderThan(env, collection, age, limit) {
+  const rows = await firestore(env, ':runQuery', {
+    structuredQuery: {
+      from: [{ collectionId: collection }],
+      select: { fields: [{ fieldPath: '__name__' }] },
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'createdAt' },
+          op: 'LESS_THAN',
+          value: { timestampValue: new Date(Date.now() - age).toISOString() },
+        },
+      },
+      limit,
+    },
+  });
+  return rows.filter((r) => r.document).map((r) => r.document);
+}
+
+/** The names of all documents below this one, at any depth. */
+async function everythingBelow(env, name) {
+  const path = name.slice(docRoot(env).length); // "/jams/ABC123"
+  const rows = await firestore(env, `${path}:runQuery`, {
+    structuredQuery: {
+      from: [{ allDescendants: true }],
+      select: { fields: [{ fieldPath: '__name__' }] },
+      limit: 1000,
+    },
+  });
+  return rows
+    .map((r) => r.document?.name)
+    .filter((n) => n && n.startsWith(`${name}/`));
+}
+
+async function deleteAll(env, names) {
+  for (let i = 0; i < names.length; i += 400) {
+    await firestore(env, ':commit', { writes: names.slice(i, i + 400).map((n) => ({ delete: n })) });
+  }
 }
 
 // ---------------------------------------------------------------- promo codes

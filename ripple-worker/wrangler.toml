@@ -3,6 +3,10 @@ name = "ripple-worker"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
+# Once an hour (17 minutes past): delete expired invite codes and old Jams.
+[triggers]
+crons = ["17 * * * *"]
+
 [vars]
 FIREBASE_PROJECT_ID = "ripple-c5a9b"
 

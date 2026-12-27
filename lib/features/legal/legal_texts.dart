@@ -4,7 +4,7 @@
 const privacyPolicyText = r'''
 # Privacy Policy
 
-**Effective date:** 24 December 2026
+**Effective date:** 27 December 2026
 
 Ripple is a music player for Android made by Rohan Debnath ("I", "me"). This policy explains what information Ripple uses, where it goes, and the choices you have. If you have a question, email **rohan251@outlook.com**.
 
@@ -23,8 +23,8 @@ To play your music, Ripple reads the audio files on your phone and keeps a small
 Listen Together is optional. To use it you sign in with Google.
 
 - **Your Google account:** your name, email address, profile photo and a Google account ID are handled by Google Firebase Authentication.
-- **Linking:** when you link with someone, Firebase Firestore stores a record with both of your account IDs, names and photos and the date you linked. The 6-character invite code is stored for up to 10 minutes. Unlinking deletes the link record.
-- **Sessions:** while you listen together, the two phones exchange connection details through Firestore, including network addresses such as IP addresses. These are deleted when the session ends.
+- **Linking:** when you link with someone, Firebase Firestore stores a record with both of your account IDs, names and photos and the date you linked. The 6-character invite code, with your name and photo, works for 10 minutes and is then deleted automatically, normally within two hours. Unlinking deletes the link record.
+- **Sessions:** while you listen together, the two phones exchange connection details through Firestore, including network addresses such as IP addresses. These are deleted when the session ends. If Ripple is closed before it can do that, they are deleted automatically, normally within two days.
 - **The music itself:** your partner's phone is first told the song's title, artist and length. If they already have the same song in their own library, it plays their copy and the file is **not sent**. Otherwise the song, its cover and any lyrics file next to it are sent **directly to your partner's phone**, encrypted, and are not stored on any server of mine. On your partner's phone they are kept only in temporary files, which are cleared when the next song arrives or a new session starts. To make songs change without a pause, the next song in the queue may be sent early, the same way.
 - **The shared queue:** the phone that started the session sends the list of upcoming songs (titles, artists, small covers, and who added each song) directly to the other phone, so you both see the same Up Next. Your partner can add songs to it: a song they add is sent directly to your phone (only if you don't already have it) and kept there as a temporary file, which is removed when the session ends (or, if it's playing at that moment, at your next session).
 - **Relay (long-distance mode):** if a direct connection is blocked and you have Premium, the encrypted connection is passed through Cloudflare's TURN relay. Cloudflare handles the encrypted traffic and your network address; it can't read the music.
@@ -37,7 +37,7 @@ Jam is optional and lets up to 5 phones listen to the same music. It needs a Goo
 - **Joining a Jam:** Firestore stores each guest's account ID, name and profile photo under that Jam, so the host can see who joined. The phones then exchange connection details through Firestore, including network addresses such as IP addresses.
 - **Who sees what:** everyone in a Jam sees the names and photos of the others in it.
 - **The shared queue:** the host's phone sends the list of upcoming songs (titles, artists, small covers, and who added each song) directly to each guest's phone, so everyone sees the same Up Next.
-- **Deleting it:** when the host ends the Jam, its record and every guest's details are deleted. When a guest leaves or is removed, their details are deleted. Anything left behind by a phone that lost its connection is never shown to anyone after 12 hours.
+- **Deleting it:** when the host ends the Jam, its record and every guest's details are deleted. When a guest leaves or is removed, their details are deleted. Anything left behind by a phone that lost its connection is never shown to anyone after 12 hours, and is deleted automatically, normally within two days.
 - **The music itself:** works as in Listen Together. The host's phone sends each song (or the guest plays their own copy if they have it) directly to each guest's phone, encrypted: over the local network, or over the internet when the phones aren't on the same Wi-Fi. A song a guest adds is sent directly to the host's phone and kept only as a temporary file there. To make songs change without a pause, the next song in the queue may be sent early, the same way. Jam never uses a relay and never stores music on a server.
 
 ## Invite notifications
@@ -70,8 +70,9 @@ Each of these services may see your phone's network address when Ripple connects
 ## How long information is kept
 
 - **Link records:** until either person unlinks.
-- **Session details:** until the session ends.
-- **Jam details:** until the Jam ends, or you leave it.
+- **Invite codes:** normally up to two hours.
+- **Session details:** until the session ends, or normally within two days if it wasn't ended properly.
+- **Jam details:** until the Jam ends or you leave it, or normally within two days if it wasn't ended properly.
 - **Premium records:** for as long as your Premium lasts, and afterwards as a record of the codes you used.
 - **Push addresses:** until you sign out, uninstall Ripple, or the address expires.
 - **Crash reports:** 90 days.

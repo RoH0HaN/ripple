@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Manage Ripple promo codes and Premium.
+# Manage Ripple promo codes and Premium, and tidy up.
 #
 #   ./scripts/codes.sh new CODE DAYS MAX_USES EXPIRES   create a code
 #        e.g. ./scripts/codes.sh new random 30 1 2027-06-30   (one person, random code)
@@ -7,6 +7,8 @@
 #   ./scripts/codes.sh delete CODE                       delete one code
 #   ./scripts/codes.sh delete --all                      delete every code
 #   ./scripts/codes.sh revoke UID                        end someone's Premium now
+#   ./scripts/codes.sh clean                             delete expired invites and old Jams now
+#                                                        (it also happens by itself every hour)
 #
 # Deleting a code stops new redemptions; Premium already given keeps running
 # until it ends (use "revoke" to end it early).
@@ -23,7 +25,7 @@ call() { # path, json body
     -H "Content-Type: application/json" -d "$2"
   echo
 }
-usage() { sed -n '4,10p' "$0"; exit 1; }
+usage() { sed -n '4,12p' "$0"; exit 1; }
 
 case "${1:-}" in
   new)
@@ -47,5 +49,7 @@ case "${1:-}" in
   revoke)
     [ $# -eq 2 ] || usage
     call /admin/premium/revoke "{\"uid\":\"$2\"}" ;;
+  clean)
+    call /admin/cleanup '{}' ;;
   *) usage ;;
 esac
